@@ -2,21 +2,25 @@
 # Collect SMART data for a physical disk and write JSON for health_check.py ingestion.
 #
 # Usage (from elevated PowerShell):
-#   .\collect-smart.ps1 -DriveLetter H -DriveCode POCL
+#   & C:\Tools\DataArchive\collect-smart.ps1 -DriveLetter H -DriveCode POCL
 #
-# Output:  Harvester\smart\<DriveCode>-smart.json
+# Output:  C:\Tools\DataArchive\Harvester\smart\<DriveCode>-smart.json
+#          (WSL: /mnt/c/Tools/DataArchive/Harvester/smart, read by python/health_check.py)
+#
+# Source of truth: scripts/windows/ in the WSL repo; deployed to C:\Tools\DataArchive.
 param(
     [Parameter(Mandatory=$true)]
     [string]$DriveLetter,
 
     [Parameter(Mandatory=$true)]
-    [string]$DriveCode
+    [string]$DriveCode,
+
+    [string]$SmartDir = "C:\Tools\DataArchive\Harvester\smart"
 )
 
 $ErrorActionPreference = "Stop"
 
-$scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$smartDir   = Join-Path $scriptRoot "smart"
+$smartDir   = $SmartDir
 if (-not (Test-Path $smartDir)) { New-Item -ItemType Directory $smartDir -Force | Out-Null }
 
 $outFile = Join-Path $smartDir "$DriveCode-smart.json"
@@ -118,7 +122,7 @@ Write-Host "SMART data written to: $outFile"
 # ── Summary ──────────────────────────────────────────────────────────
 Write-Host ""
 Write-Host ("=" * 50)
-Write-Host "  SMART Collection Complete — $DriveCode"
+Write-Host "  SMART Collection Complete - $DriveCode"
 Write-Host ("=" * 50)
 Write-Host ""
 Write-Host "  Drive:       $letter`:"

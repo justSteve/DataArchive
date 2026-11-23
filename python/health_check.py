@@ -6,7 +6,7 @@ Tests drive readability by walking the entire filesystem tree and
 performing timed sample reads on a random subset of files.  Results
 are stored in the drive_health_checks table.
 
-If a matching SMART JSON file exists in Harvester/smart/<drive_code>-smart.json,
+If a matching SMART JSON file exists in C:\\Tools\\DataArchive\\Harvester\\smart\\<drive_code>-smart.json,
 it is also ingested as a second row with check_type='smart'.
 
 Usage:
@@ -336,7 +336,7 @@ def print_summary(
     }
     print(f"  Overall status:  {status_display.get(overall_status, overall_status)}")
     if smart_ingested:
-        print(f"  SMART data:      ingested from Harvester/smart/")
+        print(f"  SMART data:      ingested from C:\\Tools\\DataArchive\\Harvester\\smart")
     print()
     print("=" * 60)
     print()
@@ -385,7 +385,8 @@ def main():
     # Resolve project root for migration + SMART file paths
     project_root = Path(__file__).resolve().parent.parent
     migrations_dir = project_root / "migrations"
-    smart_dir = project_root / "Harvester" / "smart"
+    # SMART JSON is written Windows-side by collect-smart.ps1 into the Windows home.
+    smart_dir = Path(os.environ.get("DA_HARVEST_DATA", "/mnt/c/Tools/DataArchive/Harvester")) / "smart"
 
     # Open database
     if not db_path.exists():

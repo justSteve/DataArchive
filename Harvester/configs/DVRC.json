@@ -1,0 +1,25 @@
+{
+  "label": "DVRC",
+  "drive_letter": "C",
+  "scan_id": 33,
+  "include": [
+    "Users/steve/OneDrive",
+    "Users/steve/Downloads",
+    "Users/steve/go",
+    "Users/steve/.thinkorswim",
+    "Users/steve/root",
+    "Users/steve/.claude",
+    "Users/steve/iCloudDrive",
+    "Users/steve/iCloudPhotos",
+    "Users/steve/*.mdf",
+    "Users/steve/*.ldf",
+    "Code",
+    "myStuff",
+    "DataArchive",
+    "SQL2022",
+    "DiscordCapture"
+  ],
+  "include_root_ext": [".bacpac", ".mdf", ".ldf", ".bak", ".zip", ".xls", ".rpt"],
+  "exclude_ext": [".exe", ".dll", ".msi", ".msp", ".ocx", ".sys", ".drv", ".com", ".scr", ".cpl", ".iso", ".cab", ".cat", ".vhdx", ".tar"],
+  "exclude_paths": ["Boot", "$RECYCLE.BIN", "System Volume Information", "Windows", "ProgramData", "Program Files", "Program Files (x86)"]
+}

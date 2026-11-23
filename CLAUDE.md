@@ -123,6 +123,24 @@ python scan_drive.py /mnt/y --drive-code WHYD --hash 2>&1 | tee data/logs/whyd-s
 python populate_hashes.py --scan-id 18 2>&1 | tee data/logs/rrti-hash-$(date +%Y%m%d).log
 ```
 
+## Windows-Side Stages (C:\Tools\DataArchive)
+
+Everything else runs in WSL. These three stages **must run under Windows**:
+
+| Stage | Why Windows | Code (repo source → deployed) |
+|-------|-------------|-------------------------------|
+| Harvest copy (execute a manifest) | Elevated native copy from source drives to staging | `scripts/windows/harvest-execute.ps1` → `C:\Tools\DataArchive\harvest-execute.ps1`; launcher `scripts/windows/harvest.cmd` → `C:\Tools\harvest.cmd` |
+| Drive health (SMART) | Needs the physical disk via `Get-PhysicalDisk` | `scripts/windows/collect-smart.ps1` → `C:\Tools\DataArchive\collect-smart.ps1` |
+| Windows-native scan + hash | Reads NTFS directly, past 9p/ACL blocks | `python/scan_drive_win.py` (Windows Python, stdlib only) → `C:\Tools\DataArchive\scan_drive_win.py` |
+
+- **Deploy:** `./scripts/shell/deploy-to-windows.sh` after any change to `scripts/windows/` or `scan_drive_win.py`. Never edit the copies in `C:\Tools\DataArchive` directly.
+- **Runtime data, one copy:** `C:\Tools\DataArchive\Harvester\{manifests,progress,smart}` = `/mnt/c/Tools/DataArchive/Harvester` (override with `DA_HARVEST_DATA`). The planner, `health_check.py`, `photo_harvest`, `scan-bridge.py`, `harvest-nasr.py` and `harvest-execute-wsl.py` all use it. Windows never reads a `\\wsl.localhost` path (elevated sessions often can't).
+- **Configs** stay in the repo at `Harvester/configs/` (authored, version-controlled, read only by the Linux planner).
+- **Always dry-run first:** `C:\Tools\harvest <LABEL> --DryRun` (writes nothing).
+- **OneDrive placeholder drives:** if the PowerShell copy fails with mass "The file cannot be accessed by the system", use `Harvester/harvest-execute-wsl.py` (SVNK, 2026-07-21).
+- The database is written from Linux only. Windows stages produce JSON/JSONL that WSL imports.
+- `C:\Tools\da-mcp.cmd` is separate and not deployed by this script.
+
 ## Key Files
 
 | Path | Purpose |

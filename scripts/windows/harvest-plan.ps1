@@ -1,32 +1,35 @@
 #Requires -Version 5.1
-# Harvest Plan — calls the Python manifest generator via WSL
+# Harvest Plan - calls the Python manifest generator in WSL.
 #
-# This is a thin Windows wrapper. The actual logic lives in
-# python/harvest_plan.py in the WSL repo, which queries archive.db
-# and writes the manifest to the Harvester directory.
+# Thin Windows wrapper. The logic lives in python/harvest_plan.py in the WSL
+# repo, which reads archive.db (Linux-only writer) and the config in
+# Harvester/configs/<Label>.json, and writes the manifest to
+# C:\Tools\DataArchive\Harvester\manifests\harvest-<Label>.jsonl.
+#
+# Source of truth: scripts/windows/ in the WSL repo; deployed to C:\Tools\DataArchive.
 #
 # Usage:
-#   & harvest-plan.ps1 -Label WWYY
-#   & harvest-plan.ps1 -Label Tera1A
-#   & harvest-plan.ps1 -Label Tera1A -Staging G:
+#   & C:\Tools\DataArchive\harvest-plan.ps1 -Label WWYY
+#   & C:\Tools\DataArchive\harvest-plan.ps1 -Label Tera1A -Staging G:
 param(
     [Parameter(Mandatory=$true)][string]$Label,
     [string]$Staging = "W:"
 )
 
-$configPath = "C:\Users\steve\OneDrive\Tools\DataArchiver\configs\${Label}.json"
-if (-not (Test-Path $configPath)) {
-    Write-Error "Config not found: $configPath"
+$repo = "/root/projects/DataArchive"
+$wslConfig = "Harvester/configs/${Label}.json"
+
+wsl --cd $repo -- test -f $wslConfig
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Config not found in the WSL repo: $repo/$wslConfig"
     exit 1
 }
 
-$wslConfigPath = $configPath.Replace('\', '/').Replace('C:', '/mnt/c')
-
 Write-Host "Generating harvest manifest for $Label..."
-Write-Host "Config: $configPath"
+Write-Host "Config: $repo/$wslConfig"
 Write-Host ""
 
-wsl --cd /root/projects/DataArchive -- python3 python/harvest_plan.py --config "$wslConfigPath" --staging "$Staging"
+wsl --cd $repo -- python3 python/harvest_plan.py --config $wslConfig --staging $Staging
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Manifest generation failed"
@@ -34,6 +37,6 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ""
-Write-Host "-- Next step: execute in elevated PowerShell --"
+Write-Host "-- Next step: execute in elevated PowerShell (or: C:\Tools\harvest $Label --DryRun) --"
 Write-Host "Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass"
-Write-Host "& `"C:\Users\steve\OneDrive\Tools\DataArchiver\harvest-execute.ps1`" -Manifest `"C:\Users\steve\OneDrive\Tools\DataArchiver\manifests\harvest-${Label}.jsonl`""
+Write-Host "& `"C:\Tools\DataArchive\harvest-execute.ps1`" -Manifest `"C:\Tools\DataArchive\Harvester\manifests\harvest-${Label}.jsonl`""

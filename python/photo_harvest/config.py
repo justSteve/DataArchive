@@ -66,7 +66,7 @@ class Config:
             harvest_root=_env_path("PHOTO_HARVEST_ROOT", "/mnt/z/Harvest"),
             alt_roots=tuple(Path(p) for p in os.environ.get(
                 "PHOTO_HARVEST_ALT_ROOTS", "/mnt/f:/mnt/w").split(":") if p),
-            manifest_dir=_env_path("PHOTO_HARVEST_MANIFESTS", str(repo / "Harvester" / "manifests")),
+            manifest_dir=_env_path("PHOTO_HARVEST_MANIFESTS", os.environ.get("DA_HARVEST_DATA", "/mnt/c/Tools/DataArchive/Harvester") + "/manifests"),
             work_dir=_env_path("PHOTO_HARVEST_WORK", "/var/moo/photo-harvest/work"),
             min_bytes=_env_num("PHOTO_HARVEST_MIN_BYTES", 20_000, int),
             min_side=_env_num("PHOTO_HARVEST_MIN_SIDE", 200, int),

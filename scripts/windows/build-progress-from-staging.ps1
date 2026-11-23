@@ -3,18 +3,29 @@
 # Hashes every file and writes a progress JSONL compatible with harvest_plan.py
 # dedup, so subsequent drives skip files already staged.
 #
+# Source of truth: scripts/windows/ in the WSL repo; deployed to C:\Tools\DataArchive.
+#
+# Refuses to replace an existing progress file unless -Force is given, because
+# that file is the resume and dedup record of a real harvest.
+#
 # Usage (elevated PowerShell):
-#   & C:\Users\steve\OneDrive\Tools\DataArchiver\scripts\windows\build-progress-from-staging.ps1 -StagingPath F:\WWYY -Label WWYY
+#   & C:\Tools\DataArchive\build-progress-from-staging.ps1 -StagingPath W:\WWYY -Label WWYY
 param(
     [Parameter(Mandatory=$true)][string]$StagingPath,
-    [Parameter(Mandatory=$true)][string]$Label
+    [Parameter(Mandatory=$true)][string]$Label,
+    [string]$HarvesterRoot = "C:\Tools\DataArchive\Harvester",
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Continue"
 
-$harvesterRoot = "C:\Users\steve\OneDrive\Tools\DataArchiver\Harvester"
-$progressDir = Join-Path $harvesterRoot "progress"
+$progressDir = Join-Path $HarvesterRoot "progress"
 $progressFile = Join-Path $progressDir "harvest-${Label}.progress.jsonl"
+
+if ((Test-Path -LiteralPath $progressFile) -and -not $Force) {
+    Write-Error "Progress file already exists: $progressFile (pass -Force to replace it)"
+    exit 1
+}
 
 if (-not (Test-Path $progressDir)) { New-Item -ItemType Directory $progressDir -Force | Out-Null }
 

@@ -10,6 +10,9 @@
 # Usage:
 #   .\sync-onedrive-gaps.ps1              # dry run — just list what's missing
 #   .\sync-onedrive-gaps.ps1 -Download    # actually download
+#
+# Input: C:\Tools\DataArchive\Harvester\onedrive-cloud-only.txt (one OneDrive-relative
+# path per line), written WSL-side to /mnt/c/Tools/DataArchive/Harvester/.
 
 param(
     [switch]$Download
@@ -20,8 +23,9 @@ $ErrorActionPreference = "Continue"
 $remoteName = "onedrive"
 $localOneDrive = "$env:USERPROFILE\OneDrive"
 $destRoot = "W:\OneDrive-archive"
-$candidateList = "\\wsl.localhost\Ubuntu\tmp\onedrive-cloud-only.txt"
-$logFile = "\\wsl.localhost\Ubuntu\root\projects\DataArchive\Harvester\progress\onedrive-gaps.log"
+# Runtime data lives in the Windows home (one copy): C:\Tools\DataArchive\Harvester
+$candidateList = "C:\Tools\DataArchive\Harvester\onedrive-cloud-only.txt"
+$logFile = "C:\Tools\DataArchive\Harvester\progress\onedrive-gaps.log"
 
 # --- Pre-flight ---
 if (-not (Get-Command rclone -ErrorAction SilentlyContinue)) {

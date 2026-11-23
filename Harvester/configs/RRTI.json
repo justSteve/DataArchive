@@ -1,0 +1,15 @@
+{
+  "label": "RRTI",
+  "drive_letter": "D",
+  "scan_id": 18,
+  "_note": "Heritage data drive (Sabrent dock). Mom's scanned family photos, Steve user backups, Android S3 phone backup, git repos, and a 67GB Paragon disk image of the 2014 'DevHolmen' dev machine. ~95.8GB of RRTI's 97GB is unique to this drive (not cataloged elsewhere). Preserve broadly; exclude only compiled/system binaries.",
+  "include": [
+    "Backups",
+    "Picasa Backup - All Moms Scanned Photos",
+    "Code",
+    "Images"
+  ],
+  "include_root_ext": [],
+  "exclude_ext": [".exe", ".dll", ".sys", ".drv", ".ocx", ".com", ".scr", ".cpl", ".cat", ".msi", ".msp", ".tmp"],
+  "exclude_paths": ["$RECYCLE.BIN", "System Volume Information"]
+}

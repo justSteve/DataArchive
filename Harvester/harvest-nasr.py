@@ -32,8 +32,8 @@ Usage:
     python3 Harvester/harvest-nasr.py [--limit N] [--dry-run]
 
 Outputs:
-    Harvester/manifests/harvest-NASR.jsonl          (harvest ledger)
-    Harvester/manifests/scan-NASR-<date>.jsonl      (catalog, feed to import_scan.py)
+    /mnt/c/Tools/DataArchive/Harvester/manifests/harvest-NASR.jsonl      (harvest ledger)
+    /mnt/c/Tools/DataArchive/Harvester/manifests/scan-NASR-<date>.jsonl  (catalog, feed to import_scan.py)
     data/logs/harvest-nasr-<date>.log               (tee'd by the caller)
 """
 
@@ -54,8 +54,9 @@ DST_WIN    = "Z:\\Harvest\\NASR\\OldNAS"
 
 DRIVE_CODE = "NASR"
 REPO       = Path(__file__).resolve().parent.parent           # /root/projects/DataArchive
-MANIFEST   = REPO / "Harvester" / "manifests" / "harvest-NASR.jsonl"
-SCAN_JSONL = REPO / "Harvester" / "manifests" / f"scan-NASR-{datetime.now():%Y%m%d}.jsonl"
+HARVEST_DATA = Path(os.environ.get("DA_HARVEST_DATA", "/mnt/c/Tools/DataArchive/Harvester"))  # one copy, Windows home
+MANIFEST   = HARVEST_DATA / "manifests" / "harvest-NASR.jsonl"
+SCAN_JSONL = HARVEST_DATA / "manifests" / f"scan-NASR-{datetime.now():%Y%m%d}.jsonl"
 
 ARTIFACT_DIRS   = {".wdmc", ".wdphotos", ".groupingDb"}
 RESCUE_META     = {".rescue-logs", ".rescue-maps"}

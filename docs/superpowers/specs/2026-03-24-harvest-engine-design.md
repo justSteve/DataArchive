@@ -7,8 +7,10 @@ A two-stage hybrid engine for migrating files from scanned drives to the staging
 **Stage 1 — Python: Plan** → generates a manifest from archive.db
 **Stage 2 — PowerShell: Execute** → copies files per the manifest, logs results
 
-**Working directory:** `C:\myStuff\DataArchive\Harvester` (WSL: `/mnt/c/myStuff/DataArchive/Harvester`)
-All configs, manifests, progress logs, and scripts live here. Python writes here; PowerShell reads/executes from here.
+**Locations (updated 2026-11-23, bead da-1su; the original `C:\myStuff\DataArchive\Harvester` is retired):**
+- Configs: `Harvester/configs/<LABEL>.json` in the WSL repo (authored, version-controlled; only the Linux planner reads them).
+- Manifests, progress logs, SMART JSON: one copy in `C:\Tools\DataArchive\Harvester\{manifests,progress,smart}` (WSL: `/mnt/c/Tools/DataArchive/Harvester`). Python writes here over `/mnt/c`; PowerShell reads a plain `C:` path, never `\\wsl.localhost`.
+- Windows scripts: source in `scripts/windows/`, deployed to `C:\Tools\DataArchive\` by `scripts/shell/deploy-to-windows.sh`.
 
 ## Stage 1: Manifest Generator (Python)
 
@@ -28,7 +30,7 @@ All configs, manifests, progress logs, and scripts live here. Python writes here
    - Size: skip zero-byte files
 3. Apply inclusion overrides (specific folders/extensions to always include regardless of other rules)
 4. Dedup: check each file's SHA256 against a "claimed" set. The claimed set starts from any prior manifests already executed. First drive to claim a hash wins; subsequent occurrences are marked `skip:dupe`.
-5. Output: `C:\myStuff\DataArchive\Harvester\manifests\harvest-<LABEL>.jsonl` — one JSON object per file:
+5. Output: `C:\Tools\DataArchive\Harvester\manifests\harvest-<LABEL>.jsonl` — one JSON object per file:
 
 ```json
 {"src": "D:\\Code\\TTSwebinars2\\Web.config", "dst": "F:\\WWYY\\Code\\TTSwebinars2\\Web.config", "size": 4523, "hash": "AB12...", "action": "copy"}
@@ -41,7 +43,7 @@ All configs, manifests, progress logs, and scripts live here. Python writes here
 
 **Summary output to console:** counts per action, total copy size, estimated time.
 
-**Inclusion config** lives in `C:\myStuff\DataArchive\Harvester\configs\<LABEL>.json`:
+**Inclusion config** lives in `Harvester/configs/<LABEL>.json` (WSL repo):
 
 ```json
 {
@@ -64,11 +66,11 @@ When `include` is specified, ONLY those paths are considered (whitelist mode). W
 **Inputs:**
 - Manifest file path (the .jsonl from Stage 1)
 
-**Script location:** `C:\myStuff\DataArchive\Harvester\harvest-execute.ps1`
+**Script location:** `C:\Tools\DataArchive\harvest-execute.ps1` (deployed from `scripts/windows/`). Supports `-DryRun`, which lists pending copies and writes nothing.
 
 **Process:**
 1. Read manifest, filter to `action: "copy"` entries
-2. Check for prior progress file (`C:\myStuff\DataArchive\Harvester\progress\harvest-<LABEL>.progress.jsonl`)
+2. Check for prior progress file (`C:\Tools\DataArchive\Harvester\progress\harvest-<LABEL>.progress.jsonl`)
 3. Resume: skip any files already in the progress log with status `done`
 4. For each file:
    - Create destination directory if needed
@@ -89,19 +91,20 @@ When `include` is specified, ONLY those paths are considered (whitelist mode). W
 ```
 # 1. Create drive config (or pass args)
 # 2. Generate manifest (from WSL)
-python harvest_plan.py --config /mnt/c/myStuff/DataArchive/Harvester/configs/WWYY.json
+python3 python/harvest_plan.py --config Harvester/configs/WWYY.json
 
 # 3. Review manifest summary (printed to console)
 # 4. Execute (elevated PowerShell)
-& C:\myStuff\DataArchive\Harvester\harvest-execute.ps1 -Manifest C:\myStuff\DataArchive\Harvester\manifests\harvest-WWYY.jsonl
+C:\Tools\harvest WWYY --DryRun
+C:\Tools\harvest WWYY
 
 # 5. Next drive — dedup is automatic via prior manifests
-python harvest_plan.py --config /mnt/c/myStuff/DataArchive/Harvester/configs/Tera1A.json
+python3 python/harvest_plan.py --config Harvester/configs/Tera1A.json
 ```
 
 ## Cross-Drive Dedup
 
-The manifest generator loads all prior progress logs from `C:\myStuff\DataArchive\Harvester\progress\` with `status: "done"` entries. It builds a set of claimed hashes → destination paths. When a new drive has a file with an already-claimed hash, it gets `action: "skip:dupe"` with a `dupe_of` reference.
+The manifest generator loads all prior progress logs from `C:\Tools\DataArchive\Harvester\progress\` (glob `harvest-*.progress.jsonl`) with `status: "done"` entries. It builds a set of claimed hashes → destination paths. When a new drive has a file with an already-claimed hash, it gets `action: "skip:dupe"` with a `dupe_of` reference.
 
 This means drive processing order matters. First drive processed claims files. This is the intended behavior — process drives in chronological/priority order.
 
@@ -110,7 +113,8 @@ This means drive processing order matters. First drive processed claims files. T
 | File | Language | Purpose |
 |------|----------|---------|
 | `python/harvest_plan.py` | Python | Manifest generator (runs in WSL) |
-| `C:\myStuff\DataArchive\Harvester\configs\*.json` | JSON | Per-drive inclusion configs |
-| `C:\myStuff\DataArchive\Harvester\harvest-execute.ps1` | PowerShell | Manifest executor with resume |
-| `C:\myStuff\DataArchive\Harvester\manifests\harvest-<LABEL>.jsonl` | JSONL | Generated manifest |
-| `C:\myStuff\DataArchive\Harvester\progress\harvest-<LABEL>.progress.jsonl` | JSONL | Execution progress/resume log |
+| `Harvester/configs/*.json` (repo) | JSON | Per-drive inclusion configs |
+| `C:\Tools\DataArchive\harvest-execute.ps1` (from `scripts/windows/`) | PowerShell | Manifest executor with resume and `-DryRun` |
+| `Harvester/harvest-execute-wsl.py` (repo) | Python | WSL twin of the executor, for OneDrive placeholder files |
+| `C:\Tools\DataArchive\Harvester\manifests\harvest-<LABEL>.jsonl` | JSONL | Generated manifest |
+| `C:\Tools\DataArchive\Harvester\progress\harvest-<LABEL>.progress.jsonl` | JSONL | Execution progress/resume log |

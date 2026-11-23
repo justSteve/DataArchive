@@ -13,7 +13,7 @@ Usage:
         --label "X1 laptop C:\\Users robocopy, 2026-09-29" \
         --model "robocopy of the Lenovo X1 C:\\Users (W:\\X1-backup)"
 
-Output: Harvester/manifests/scan-<code>-<date>.jsonl (feed to python/import_scan.py).
+Output: /mnt/c/Tools/DataArchive/Harvester/manifests/scan-<code>-<date>.jsonl (feed to python/import_scan.py).
 Never writes to the source.
 """
 
@@ -64,7 +64,7 @@ def main() -> int:
     if args.files_from:
         listed = listed_walk(args.root, args.files_from)
         scan_drive_win.os.walk = lambda root, *a, **k: listed  # the scanner's only walk
-    out = REPO / "Harvester" / "manifests" / f"scan-{args.drive_code}-{datetime.now():%Y%m%d}.jsonl"
+    out = Path(os.environ.get("DA_HARVEST_DATA", "/mnt/c/Tools/DataArchive/Harvester")) / "manifests" / f"scan-{args.drive_code}-{datetime.now():%Y%m%d}.jsonl"
     argv = [args.root, "--drive-code", args.drive_code, "--drive-label", args.label,
             "--output", str(out), "--no-progress"]
     if not args.no_hash:

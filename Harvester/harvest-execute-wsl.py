@@ -35,8 +35,8 @@ Windows drive paths in the manifest (K:\..., Z:\...) are translated to WSL mount
 only reads src and only writes under dst.
 
 Usage:
-    python3 harvest-execute-wsl.py --manifest manifests/harvest-SVNK.jsonl
-    python3 harvest-execute-wsl.py --manifest manifests/harvest-SVNK.jsonl --verify-hash
+    python3 Harvester/harvest-execute-wsl.py --manifest /mnt/c/Tools/DataArchive/Harvester/manifests/harvest-SVNK.jsonl
+    python3 Harvester/harvest-execute-wsl.py --manifest /mnt/c/Tools/DataArchive/Harvester/manifests/harvest-SVNK.jsonl --verify-hash
 """
 
 import os
@@ -48,7 +48,9 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-HARVESTER_ROOT = Path(__file__).resolve().parent
+# Progress goes to <harvester root>/progress, where the harvester root is the parent of
+# the manifest's folder (normally /mnt/c/Tools/DataArchive/Harvester) — same rule as
+# scripts/windows/harvest-execute.ps1, so both executors share one progress log.
 
 
 def win_to_wsl(p: str) -> str:
@@ -104,7 +106,7 @@ def main():
         print(f"ERROR: manifest not found: {manifest}", file=sys.stderr)
         return 1
 
-    progress_dir = HARVESTER_ROOT / 'progress'
+    progress_dir = manifest.parent.parent / 'progress'
     progress_dir.mkdir(exist_ok=True)
     stem = manifest.stem  # harvest-SVNK
     progress_file = progress_dir / f"{stem}.progress.jsonl"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""
+r"""
 Harvest Plan Generator — Stage 1 of the harvest engine.
 
 Queries archive.db for files on a scanned drive, applies inclusion/exclusion
@@ -7,8 +7,13 @@ filters and cross-drive deduplication, outputs a JSONL manifest for the
 PowerShell executor.
 
 Usage:
-    python harvest_plan.py --config /mnt/c/Users/steve/OneDrive/Tools/DataArchiver/configs/WWYY.json
-    python harvest_plan.py --config /mnt/c/Users/steve/OneDrive/Tools/DataArchiver/configs/Tera1A.json
+    python harvest_plan.py --config Harvester/configs/WWYY.json
+    python harvest_plan.py --config Harvester/configs/Tera1A.json
+
+Configs are authored source and live in the repo (Harvester/configs/).
+Manifests and progress logs are runtime data with one copy, in the Windows
+home C:\Tools\DataArchive\Harvester (WSL: /mnt/c/Tools/DataArchive/Harvester),
+so the elevated Windows executor never reads a \\wsl.localhost path.
 """
 
 import os
@@ -20,8 +25,10 @@ import fnmatch
 from pathlib import Path
 from collections import defaultdict
 
-HARVESTER_ROOT_WSL = Path("/root/projects/DataArchive/Harvester")
-HARVESTER_ROOT_WIN = r"\\wsl.localhost\Zgent\root\projects\DataArchive\Harvester"
+# Harvest runtime data (manifests/, progress/, smart/): one copy, in the Windows home.
+HARVESTER_ROOT_WSL = Path(os.environ.get("DA_HARVEST_DATA", "/mnt/c/Tools/DataArchive/Harvester"))
+HARVESTER_ROOT_WIN = r"C:\Tools\DataArchive\Harvester"
+WINDOWS_HOME_WIN = r"C:\Tools\DataArchive"   # deployed scripts (scripts/shell/deploy-to-windows.sh)
 DB_PATH = "data/archive.db"
 
 DEFAULT_EXCLUDE_EXT = {
@@ -226,7 +233,8 @@ def main():
     claimed = load_claimed_hashes(progress_dir)
     print(f"  {len(claimed)} hashes claimed by prior harvests")
 
-    # Drives harvested without a progress file (DVRC, the canonical C: capture, and
+    # Drives whose catalog stands in for a progress file (DVRC, the canonical C: capture —
+    # its 2026-04 progress log was recovered on 2026-11-23 and is now read too — and
     # Tera1A, NASR): pre-claim their catalog hashes. Without --verify-root these are
     # trusted as before; with it, each twin is checked on disk before a skip.
     for code, prefix in CATALOG_CLAIM_DRIVES.items():
@@ -376,7 +384,7 @@ def main():
 
     print(f"\n── Execute in elevated PowerShell: ──")
     print(f'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass')
-    print(f'& "{HARVESTER_ROOT_WIN}\\harvest-execute.ps1" -Manifest "{HARVESTER_ROOT_WIN}\\manifests\\harvest-{label}.jsonl"')
+    print(f'& "{WINDOWS_HOME_WIN}\\harvest-execute.ps1" -Manifest "{HARVESTER_ROOT_WIN}\\manifests\\harvest-{label}.jsonl"')
 
 
 if __name__ == '__main__':

@@ -59,7 +59,8 @@ systemctl stop photo-harvest-run           # stop; re-launch resumes
 
 `/mnt/z/Harvest/<drive_code>/<path>`, then each alternate root
 (`PHOTO_HARVEST_ALT_ROOTS`, default `/mnt/f:/mnt/w`), then wherever
-`Harvester/manifests/harvest-<drive_code>.jsonl` says the copy went.
+`/mnt/c/Tools/DataArchive/Harvester/manifests/harvest-<drive_code>.jsonl`
+(`PHOTO_HARVEST_MANIFESTS`) says the copy went.
 
 ### Status values
 
