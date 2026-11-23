@@ -114,7 +114,7 @@ def main():
 
     start = datetime.now()
     print(f"Harvest (WSL) started: {start} | Manifest: {manifest}")
-    with open(log_file, 'w', encoding='utf-8') as lf:
+    with open(log_file, 'a', encoding='utf-8') as lf:
         lf.write(f"Harvest (WSL) started: {start} | Manifest: {manifest}\n")
 
     completed = load_completed(progress_file)

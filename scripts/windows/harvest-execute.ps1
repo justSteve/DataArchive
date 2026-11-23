@@ -136,7 +136,8 @@ foreach ($entry in $pending) {
 
         Copy-Item -LiteralPath $srcLP -Destination $dstLP -Force -ErrorAction Stop
 
-        $actualSize = (Get-Item -LiteralPath $dstLP -ErrorAction Stop).Length
+        # -Force: hidden/system files (desktop.ini, Thumbs.db) are invisible to Get-Item without it
+        $actualSize = (Get-Item -LiteralPath $dstLP -Force -ErrorAction Stop).Length
         if ($actualSize -ne $expectedSize) {
             throw "Size mismatch: expected $expectedSize, got $actualSize"
         }
