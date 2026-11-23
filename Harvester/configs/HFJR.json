@@ -1,0 +1,29 @@
+{
+  "label": "HFJR",
+  "drive_letter": "E",
+  "scan_id": 45,
+  "_note": "256GB SSD in the Sabrent dock (BRIDGE-HFJR, drive 32). Windows 10 .NET/SQL dev workstation for the TTS/BankWebinars business, ~2012-Oct 2018. Scan 45 (2026-11-23, elevated, junction-safe) replaces scan 29, which missed Users/Steve (Access denied) and pulled 13,074 files from the host C: via the All Users junction [da-k59]. Payload: OneDrive (26GB, 1999-2018, Camera Roll videos), Documents incl. SSMS DAC Packages (BW33 .bacpac backups, 17.8GB), Source/Repos (code + BankWebinars.zip), TTSTrain, Outlook OST/BAK mail caches for steve@ttstrain.com (9GB), LocalDB instances (bw33, ttsDbStarter), loose profile-root .mdf/.ldf dev databases. Skipped: .nuget/.android caches and emulator images, other AppData, found.000 (recovered .NET native images only), Windows/Program Files/ProgramData.",
+  "include": [
+    "Users/Steve/OneDrive",
+    "Users/Steve/Documents",
+    "Users/Steve/Source",
+    "Users/Steve/TTSTrain",
+    "Users/Steve/Downloads",
+    "Users/Steve/Pictures",
+    "Users/Steve/Videos",
+    "Users/Steve/Desktop",
+    "Users/Steve/Favorites",
+    "Users/Steve/ODBA",
+    "Users/Steve/NTUSER.DAT",
+    "Users/Steve/*.mdf",
+    "Users/Steve/*.ldf",
+    "Users/Steve/AppData/Local/Microsoft/Outlook",
+    "Users/Steve/AppData/Local/Microsoft/Microsoft SQL Server Local DB/Instances",
+    "Users/Steve/AppData/Roaming/Microsoft/Signatures",
+    "Users/Public/Documents",
+    "Users/Public/Pictures"
+  ],
+  "include_root_ext": [],
+  "exclude_ext": [".exe", ".dll", ".msi", ".msp", ".ocx", ".sys", ".drv", ".com", ".scr", ".cpl", ".iso", ".cab", ".cat", ".tmp"],
+  "exclude_paths": ["Boot", "$RECYCLE.BIN", "System Volume Information", "Windows", "ProgramData", "Program Files", "Program Files (x86)", "Recovery", "PerfLogs"]
+}

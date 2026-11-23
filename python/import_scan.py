@@ -9,6 +9,13 @@ Usage:
     python3 import_scan.py scan-POCL-20260504.jsonl
     python3 import_scan.py scan-POCL-20260504.jsonl --db data/archive.db
     python3 import_scan.py scan-POCL-20260504.jsonl --dry-run
+    python3 import_scan.py scan-HFJR-20261123.jsonl --serial BRIDGE-HFJR
+
+Dock bridges (Sabrent "Dual SATA Bridge") report serial 00000000000000000000
+for every drive. drives.serial_number is the upsert key, so such a scan would
+land on whichever drive first claimed that serial (2teri). Those scans are
+refused unless --serial names the drive's registered synthetic serial
+(BRIDGE-<code>).
 
 JSONL format expected:
     Line 1:  {"type": "drive", "serial_number": "...", "model": "...", ...}
@@ -86,6 +93,11 @@ def main():
         help="Parse and validate JSONL without writing to DB",
     )
 
+    parser.add_argument(
+        "--serial",
+        help="Override the drive serial (required for dock-bridge scans, e.g. BRIDGE-HFJR)",
+    )
+
     args = parser.parse_args()
 
     jsonl_path = args.jsonl_file
@@ -113,6 +125,14 @@ def main():
 
     if drive_rec is None:
         print("ERROR: no drive record found in JSONL", file=sys.stderr)
+        return 1
+
+    if args.serial:
+        drive_rec["serial_number"] = args.serial
+    serial = str(drive_rec.get("serial_number") or "")
+    if not serial.strip("0 "):
+        print(f"ERROR: drive serial '{serial}' is a placeholder (dock bridge). "
+              f"Pass --serial BRIDGE-<code> for the registered drive.", file=sys.stderr)
         return 1
 
     # Report what we found
