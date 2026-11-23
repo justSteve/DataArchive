@@ -65,6 +65,18 @@ SYSTEM_FILES = {
     'bootmgr', 'bootnxt', 'bootsect.bak', '$upg$pbr.marker',
 }
 
+# Reparse tags for directory links. os.walk follows NTFS junctions (it only
+# skips symlinks), and Windows profiles contain absolute junctions such as
+# "Users\All Users" -> C:\ProgramData. On a docked drive those point at the
+# HOST's C:, so following them catalogs the wrong drive (HFJR scan 29, da-k59).
+# Only link tags are pruned: OneDrive placeholder folders are reparse points
+# too (cloud tags) and must still be walked.
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003   # junction / volume mount point
+IO_REPARSE_TAG_SYMLINK = 0xA000000C
+
+# Directories os.walk could not open (e.g. Access denied on a foreign profile).
+UNREADABLE_DIRS: list[str] = []
+
 HASH_CHUNK_SIZE = 65536  # 64 KB read buffer for SHA-256
 MIN_HASH_SIZE = 1024     # Only hash files >= 1 KB
 
@@ -188,6 +200,29 @@ def should_skip_dir(dirname: str, is_top_level: bool, windows_boot: bool) -> boo
     return False
 
 
+def is_dir_link(path: str) -> bool:
+    """True for junctions, mount points and directory symlinks (never followed)."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    tag = getattr(st, "st_reparse_tag", 0)
+    if tag in (IO_REPARSE_TAG_MOUNT_POINT, IO_REPARSE_TAG_SYMLINK):
+        return True
+    return os.path.islink(path)
+
+
+def prune_dirs(root: str, dirs: list, is_top: bool, windows_boot: bool) -> None:
+    """Prune skip-listed and linked directories in place."""
+    dirs[:] = [d for d in dirs
+               if not should_skip_dir(d, is_top, windows_boot)
+               and not is_dir_link(os.path.join(root, d))]
+
+
+def _record_unreadable(err: OSError) -> None:
+    UNREADABLE_DIRS.append(f"{getattr(err, 'filename', '?')}: {err.strerror or err}")
+
+
 def should_skip_file(filename: str) -> bool:
     """Decide whether to skip a system file."""
     return filename.lower() in SYSTEM_FILES
@@ -214,7 +249,7 @@ def count_files(drive_root: str, windows_boot: bool) -> int:
     drive_root_path = Path(drive_root)
     for root, dirs, files in os.walk(drive_root):
         is_top = Path(root) == drive_root_path
-        dirs[:] = [d for d in dirs if not should_skip_dir(d, is_top, windows_boot)]
+        prune_dirs(root, dirs, is_top, windows_boot)
         count += len([f for f in files if not should_skip_file(f)])
     return count
 
@@ -263,12 +298,12 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
         else:
             print("(tqdm not installed — no progress bar)", file=sys.stderr)
 
-    for root, dirs, files in os.walk(drive_root):
+    for root, dirs, files in os.walk(drive_root, onerror=_record_unreadable):
         root_path = Path(root)
         is_top = root_path == drive_root_path
 
-        # Prune directories in place
-        dirs[:] = [d for d in dirs if not should_skip_dir(d, is_top, windows_boot)]
+        # Prune skip-listed dirs and junctions/symlinks in place
+        prune_dirs(root, dirs, is_top, windows_boot)
 
         for fname in files:
             if should_skip_file(fname):
@@ -446,6 +481,7 @@ def main():
             "total_files": total_files,
             "total_size_bytes": total_size,
             "errors": error_count,
+            "unreadable_dirs": UNREADABLE_DIRS,
             "scan_duration_secs": round(duration, 1),
             "hashing_enabled": args.hash,
             "completed_at": datetime.now().isoformat(),
@@ -460,6 +496,10 @@ def main():
     print(f"  Files:    {total_files:,}", file=sys.stderr)
     print(f"  Size:     {total_size / (1024**3):.2f} GB", file=sys.stderr)
     print(f"  Errors:   {error_count}", file=sys.stderr)
+    if UNREADABLE_DIRS:
+        print(f"  UNREADABLE FOLDERS: {len(UNREADABLE_DIRS)} (not cataloged; run elevated?)", file=sys.stderr)
+        for d in UNREADABLE_DIRS[:15]:
+            print(f"    {d}", file=sys.stderr)
     print(f"  Duration: {duration:.0f}s", file=sys.stderr)
     print(f"  Output:   {output_path}", file=sys.stderr)
     print("=" * 60, file=sys.stderr)
