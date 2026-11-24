@@ -1,0 +1,30 @@
+{
+  "label": "LBWZ",
+  "drive_letter": "E",
+  "scan_id": 48,
+  "_note": "120GB SSD in the Sabrent dock (BRIDGE-LBWZ, drive 11; re-keyed from TEMP-20260309102959). chkdsk repair 2026-11-24 reported no remaining errors. TTSTrain/BankWebinars dev box before ASUS: Windows 8.1 media installed 2014-12-30, upgraded to Windows 10 Dec 2015, used to Oct 2016 (found.000 = recovered .NET native images from an Oct 2016 crash). User Steve. SQL Server 2014 (MSSQL12) + IIS, Citrix receiver. Scan 48 (2026-11-24, elevated, --windows-boot) replaces scan 10 (2026-03-09, WSL, unhashed). Payload: OneDrive (Photos 2014-2016, Pictures, Tools, TownOfHolland, V3Maintenance; ~6,400 files were cloud placeholders and not hashed), OneDrive for Business (2013-2014 TTS files), SSMS DAC Packages (BW33 Oct 2016, BankWebinars33 2015), Source/Repos, LocalDB instances, Firefox/Chrome profiles, ClipMate. Skipped: ProgramData, Package Cache, found.000, JetBrains/Citrix/tool caches.",
+  "include": [
+    "Users/Steve/OneDrive",
+    "Users/Steve/OneDrive for Business",
+    "Users/Steve/Documents",
+    "Users/Steve/Source",
+    "Users/Steve/Downloads",
+    "Users/Steve/Desktop",
+    "Users/Steve/Pictures",
+    "Users/Steve/Videos",
+    "Users/Steve/Favorites",
+    "Users/Steve/NTUSER.DAT",
+    "Users/Steve/*.mdf",
+    "Users/Steve/*.ldf",
+    "Users/Steve/AppData/Local/Microsoft/Microsoft SQL Server Local DB/Instances",
+    "Users/Steve/AppData/Roaming/Mozilla/Firefox",
+    "Users/Steve/AppData/Local/Google/Chrome/User Data",
+    "Users/Steve/AppData/Roaming/Thornsoft Development",
+    "Users/Steve/AppData/Roaming/Microsoft/Signatures",
+    "Users/Public/Documents",
+    "Users/Public/Pictures"
+  ],
+  "include_root_ext": [],
+  "exclude_ext": [".exe", ".dll", ".msi", ".msp", ".ocx", ".sys", ".drv", ".com", ".scr", ".cpl", ".iso", ".cab", ".cat", ".tmp"],
+  "exclude_paths": ["Boot", "$RECYCLE.BIN", "System Volume Information", "Windows", "ProgramData", "Program Files", "Program Files (x86)", "Recovery", "PerfLogs", "found.000", "$Windows.~BT"]
+}
