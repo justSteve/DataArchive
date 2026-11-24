@@ -1,0 +1,30 @@
+{
+  "label": "ASUS",
+  "drive_letter": "I",
+  "scan_id": 47,
+  "_note": "112GB SSD in the Sabrent dock (BRIDGE-ASUS, bay with LBWZ alongside). TTSTrain/BankWebinars dev box: Windows 10 installed early 2016, upgraded 2016-09-29, last updated Dec 2018, last touched Jan 2020. User steve. SQL Server 2016 (engine, SSRS, SSIS) + IIS. Payload: OneDrive (26.9GB: My Music library 2002-2009, Camera Roll videos, Tools, TownOfHolland), SharePoint sync of the TTSTrain Team Site (Directors Education Series, Bank Trainers Conference 2014-2015), Source/Repos, SSMS DAC Packages (BW33, cuwebinars .bacpac), profile-root .mdf dev databases, Firefox and Chrome profiles, ClipMate (Thornsoft) data. Skipped: Office 16 OfficeFileCache (6GB opaque sync cache of the SharePoint/OneDrive files above), ProgramData (installer Package Cache, Defender, Search index, ClickToRun), .nuget, JetBrains caches, Web Platform Installer, Program Files (any SQL Server databases in the default MSSQL13 DATA folder are NOT in scan 47).",
+  "include": [
+    "Users/steve/OneDrive",
+    "Users/steve/SharePoint",
+    "Users/steve/Documents",
+    "Users/steve/Source",
+    "Users/steve/Downloads",
+    "Users/steve/Desktop",
+    "Users/steve/Pictures",
+    "Users/steve/Videos",
+    "Users/steve/Favorites",
+    "Users/steve/NTUSER.DAT",
+    "Users/steve/*.mdf",
+    "Users/steve/*.ldf",
+    "Users/steve/AppData/Local/Microsoft/Microsoft SQL Server Local DB/Instances",
+    "Users/steve/AppData/Roaming/Mozilla/Firefox",
+    "Users/steve/AppData/Local/Google/Chrome/User Data",
+    "Users/steve/AppData/Roaming/Thornsoft Development",
+    "Users/steve/AppData/Roaming/Microsoft/Signatures",
+    "Users/Public/Documents",
+    "Users/Public/Pictures"
+  ],
+  "include_root_ext": [],
+  "exclude_ext": [".exe", ".dll", ".msi", ".msp", ".ocx", ".sys", ".drv", ".com", ".scr", ".cpl", ".iso", ".cab", ".cat", ".tmp"],
+  "exclude_paths": ["Boot", "$RECYCLE.BIN", "System Volume Information", "Windows", "ProgramData", "Program Files", "Program Files (x86)", "Recovery", "PerfLogs"]
+}
