@@ -1,0 +1,23 @@
+{
+  "label": "EXLP",
+  "drive_letter": "D",
+  "scan_id": 46,
+  "_note": "120GB SSD in the Sabrent dock (BRIDGE-EXLP). Short-lived TTSTrain dev box: Windows installed Sept 2014, upgraded to the Windows 10 Technical Preview (build 9860) 2014-10-28 (Windows.old holds the Sept install), last touched Jan 2020. One profile, TTS. SQL Server 2014 Express, VS2013, ReSharper, SourceTree. Payload: Source/Repos/BankWebinars (CUWebinars solution, Oct 2014 snapshot), Documents (IISExpress, VS settings, RoboForm data), Firefox profile, NTUSER.DAT. Scan 46 (2026-11-23, elevated, --windows-boot) does not cover Windows.old or .git folders (scanner always-skip list). Skipped: ProgramData, RecoveryImage (OEM Install.esd), SqlServer2014ExpressInstall (installer media), tool caches (SourceTree, Web Platform Installer, ReSharper, LocalDB system databases).",
+  "include": [
+    "Users/TTS/Source",
+    "Users/TTS/Documents",
+    "Users/TTS/Downloads",
+    "Users/TTS/Desktop",
+    "Users/TTS/Favorites",
+    "Users/TTS/NTUSER.DAT",
+    "Users/TTS/*.mdf",
+    "Users/TTS/*.ldf",
+    "Users/TTS/AppData/Roaming/Mozilla/Firefox",
+    "Users/TTS/AppData/Local/Microsoft/Windows Mail",
+    "Users/Public/Documents",
+    "Users/Public/Pictures"
+  ],
+  "include_root_ext": [],
+  "exclude_ext": [".exe", ".dll", ".msi", ".msp", ".ocx", ".sys", ".drv", ".com", ".scr", ".cpl", ".iso", ".cab", ".cat", ".tmp"],
+  "exclude_paths": ["Boot", "$RECYCLE.BIN", "System Volume Information", "Windows", "ProgramData", "Program Files", "Program Files (x86)", "Recovery", "PerfLogs", "RecoveryImage", "SqlServer2014ExpressInstall"]
+}
