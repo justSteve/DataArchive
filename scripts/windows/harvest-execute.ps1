@@ -56,7 +56,7 @@ if (Test-Path -LiteralPath $progressFile) {
         if (-not $line) { continue }
         try {
             $rec = $line | ConvertFrom-Json
-            if ($rec.status -eq "done") { $done[$rec.src] = $true }
+            if ($rec.status -eq "done" -or $rec.status -eq "covered") { $done[$rec.src] = $true }  # covered = identical copy already on Z
         } catch {}
     }
     Write-Host "Resuming: $($done.Count) files already completed"

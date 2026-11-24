@@ -83,7 +83,7 @@ def load_completed(progress_file: Path) -> set:
                 continue
             try:
                 rec = json.loads(line)
-                if rec.get('status') == 'done':
+                if rec.get('status') in ('done', 'covered'):  # covered = identical copy already on Z
                     done.add(rec['src'])
             except (json.JSONDecodeError, KeyError):
                 continue
