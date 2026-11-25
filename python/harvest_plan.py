@@ -43,6 +43,61 @@ DEFAULT_EXCLUDE_PATHS = [
 ]
 
 
+# ── Protected content ─────────────────────────────────────────────────────────
+# Files whose TYPE marks them as irreplaceable personal data. A drive config decides
+# which folders are worth copying; it must never be the reason one of these is left
+# behind. DTJX 2026-05: the 3.57 GB steve@ttstrain.com.ost sat under an excluded
+# AppData and was skip:path, unnoticed among 288,404 others (da-rbn).
+# A protected file outside the config's folders is still copied ("rescued"); one at
+# or over the review size is not copied but listed as review:large for Steve to rule on.
+PROTECTED_EXT = {
+    # mail stores
+    '.ost', '.pst', '.nst', '.mbox', '.mbx', '.dbx', '.nsf', '.olm', '.pab', '.wab',
+    # databases and their backups
+    '.mdf', '.ndf', '.ldf', '.bak', '.bacpac', '.mdb', '.accdb',
+    # disk and backup images
+    '.vhd', '.vhdx', '.vmdk', '.vdi', '.tib', '.gho',
+    # keys, password vaults, finance, notebooks
+    '.kdbx', '.pfx', '.p12', '.ppk', '.qdf', '.qbw', '.qbb', '.one',
+}
+# Even a protected type is not rescued from these top-level folders (OS-owned content).
+PROTECTED_NEVER_PATHS = {
+    'windows', '$recycle.bin', 'system volume information', '$windows.~bt',
+    '$windows.~ws', '$winreagent', 'recovery', 'esd', 'config.msi', 'boot',
+}
+# SQL Server's own databases, present on every install.
+PROTECTED_IGNORE_NAMES = {
+    'master.mdf', 'mastlog.ldf', 'model.mdf', 'modellog.ldf', 'msdbdata.mdf',
+    'msdblog.ldf', 'tempdb.mdf', 'templog.ldf', 'mssqlsystemresource.mdf',
+    'mssqlsystemresource.ldf', 'model_msdbdata.mdf', 'model_msdblog.ldf',
+    'model_replicatedmaster.mdf', 'model_replicatedmaster.ldf',
+}
+# Protected extensions worn by things that are not personal data: trace logs renamed
+# .bak, Docker's stock Windows base layers.
+PROTECTED_NOISE_SUFFIXES = ('.etl.bak', '.log.bak', '.txt.bak', '.xml.bak', '.json.bak', '.config.bak')
+PROTECTED_NOISE_FOLDERS = ('/docker/windowsfilter/', '/package cache/', '/winsxs/')
+PROTECTED_REVIEW_GB = 20   # config key protected_review_gb overrides
+TOP_SKIPPED = 15           # largest skipped files printed with every plan
+
+
+def is_protected(norm_path, ext_lower):
+    """True when a file's type means its folder alone must not get it skipped."""
+    if ext_lower not in PROTECTED_EXT:
+        return False
+    parts = norm_path.split('/')
+    if parts[0].lower() in PROTECTED_NEVER_PATHS:
+        return False
+    name = parts[-1].lower()
+    if name in PROTECTED_IGNORE_NAMES or name.startswith('tempdb'):
+        return False
+    if name.endswith(PROTECTED_NOISE_SUFFIXES):
+        return False
+    low = '/' + norm_path.lower()
+    if any(folder in low for folder in PROTECTED_NOISE_FOLDERS):
+        return False
+    return True
+
+
 def load_config(config_path):
     with open(config_path) as f:
         return json.load(f)
@@ -196,6 +251,10 @@ def main():
                         help='the archive disk as WSL sees it (/mnt/z): a file is skipped as a '
                              'duplicate only when its twin is there at the same size; otherwise '
                              'it is copied and marked dupe_unverified')
+    parser.add_argument('--rescue-only', action='store_true',
+                        help='for a drive already harvested: leave harvest-<LABEL>.jsonl alone and '
+                             'write harvest-<LABEL>-rescue.jsonl holding only the protected-type '
+                             'files the config path rules skip (see PROTECTED_EXT)')
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -211,6 +270,7 @@ def main():
     exclude_paths = config.get('exclude_paths', DEFAULT_EXCLUDE_PATHS)
 
     staging_root = f"{args.staging}\\{label}"
+    review_bytes = int(float(config.get('protected_review_gb', PROTECTED_REVIEW_GB)) * 1073741824)
 
     # Find scan_id if not specified
     db = sqlite3.connect(args.db)
@@ -274,9 +334,12 @@ def main():
     print(f"  {len(files)} total files in scan")
 
     # Build manifest
-    manifest_path = HARVESTER_ROOT_WSL / "manifests" / f"harvest-{label}.jsonl"
+    manifest_name = f"harvest-{label}-rescue.jsonl" if args.rescue_only else f"harvest-{label}.jsonl"
+    manifest_path = HARVESTER_ROOT_WSL / "manifests" / manifest_name
     stats = defaultdict(int)
     stats['total_copy_bytes'] = 0
+    skipped_big = []     # (size, action, src) for every path/ext skip; top N printed
+    review = []          # (size, src) protected files held for a decision
 
     with open(manifest_path, 'w') as mf:
         for file_id, path, size_bytes, ext in files:
@@ -299,7 +362,8 @@ def main():
                 rec["action"] = "skip:zero"
                 rec["dst"] = None
                 stats['skip:zero'] += 1
-                mf.write(json.dumps(rec) + '\n')
+                if not args.rescue_only:
+                    mf.write(json.dumps(rec) + '\n')
                 continue
 
             # Excluded extension
@@ -307,7 +371,9 @@ def main():
                 rec["action"] = "skip:ext"
                 rec["dst"] = None
                 stats['skip:ext'] += 1
-                mf.write(json.dumps(rec) + '\n')
+                skipped_big.append((size_bytes, "skip:ext", src))
+                if not args.rescue_only:
+                    mf.write(json.dumps(rec) + '\n')
                 continue
 
             # Inclusion logic
@@ -315,21 +381,26 @@ def main():
                 # Check root-level extension includes
                 is_root_file = '/' not in norm_path and '\\' not in path
                 root_ext_match = is_root_file and ext_lower in include_root_ext
-
-                if not root_ext_match and not path_matches_include(norm_path, includes):
-                    rec["action"] = "skip:path"
-                    rec["dst"] = None
-                    stats['skip:path'] += 1
-                    mf.write(json.dumps(rec) + '\n')
-                    continue
+                path_skip = not root_ext_match and not path_matches_include(norm_path, includes)
             else:
                 # No include list — use exclude paths
-                if path_matches_exclude(norm_path, exclude_paths):
+                path_skip = path_matches_exclude(norm_path, exclude_paths)
+
+            rescued = False
+            if path_skip:
+                if is_protected(norm_path, ext_lower):
+                    rescued = True          # the folder rules do not get to drop this
+                    rec["rescued"] = "protected-type"
+                else:
                     rec["action"] = "skip:path"
                     rec["dst"] = None
                     stats['skip:path'] += 1
-                    mf.write(json.dumps(rec) + '\n')
+                    skipped_big.append((size_bytes, "skip:path", src))
+                    if not args.rescue_only:
+                        mf.write(json.dumps(rec) + '\n')
                     continue
+            elif args.rescue_only:
+                continue                    # the drive's own manifest already covers it
 
             # Dedup
             if h and h in claimed:
@@ -346,8 +417,29 @@ def main():
                 rec["dupe_unverified"] = twin   # the catalog says archived; the disk disagrees
                 stats['dupe_unverified'] += 1
 
-            # ── Copy ──
             dst_path = f"{staging_root}\\{path.replace('/', chr(92))}"
+
+            if rescued:
+                # Already brought over by an earlier supplemental run (same place, same size)?
+                if args.verify_root and _same_size(archive_path(dst_path, args.verify_root), size_bytes):
+                    rec["action"] = "skip:present"
+                    rec["dst"] = None
+                    stats['skip:present'] += 1
+                    mf.write(json.dumps(rec) + '\n')
+                    continue
+                if size_bytes >= review_bytes:
+                    rec["action"] = "review:large"
+                    rec["dst"] = None
+                    rec["would_dst"] = dst_path
+                    stats['review:large'] += 1
+                    stats['review_bytes'] += size_bytes
+                    review.append((size_bytes, src))
+                    mf.write(json.dumps(rec) + '\n')
+                    continue
+                stats['rescued'] += 1
+                stats['rescued_bytes'] += size_bytes
+
+            # ── Copy ──
             rec["action"] = "copy"
             rec["dst"] = dst_path
             stats['copy'] += 1
@@ -370,7 +462,7 @@ def main():
 
     # Summary
     print(f"\nManifest: {manifest_path}")
-    print(f"  Windows: {HARVESTER_ROOT_WIN}\\manifests\\harvest-{label}.jsonl")
+    print(f"  Windows: {HARVESTER_ROOT_WIN}\\manifests\\{manifest_name}")
     print(f"\nSummary:")
     print(f"  Copy:       {stats['copy']:>8} files  ({stats['total_copy_bytes']/1073741824:.1f} GB)")
     print(f"    of which shadow-flagged: {stats['shadow_flagged']:>6}  (name+size match on unhashed drives)")
@@ -379,12 +471,27 @@ def main():
     print(f"  Skip(dupe): {stats['skip:dupe']:>8} files")
     print(f"    copied because the twin was not on the archive disk: {stats['dupe_unverified']:>6}")
     print(f"  Skip(zero): {stats['skip:zero']:>8} files")
-    total = sum(v for k, v in stats.items() if k not in ('total_copy_bytes', 'shadow_flagged', 'dupe_unverified'))
-    print(f"  Total:      {total:>8} files")
+    print(f"  Protected types outside the config's folders (mail, databases, images, keys):")
+    print(f"    rescued into Copy:      {stats['rescued']:>6}  ({stats['rescued_bytes']/1073741824:.2f} GB)")
+    print(f"    already on the archive: {stats['skip:present']:>6}")
+    print(f"    held for review (>= {review_bytes/1073741824:.0f} GB each): {stats['review:large']:>4}  ({stats['review_bytes']/1073741824:.1f} GB)")
+    not_files = ('total_copy_bytes', 'shadow_flagged', 'dupe_unverified', 'rescued',
+                 'rescued_bytes', 'review_bytes')
+    total = sum(v for k, v in stats.items() if k not in not_files)
+    print(f"  Total:      {total:>8} files" + ("  (rescue-only: skips are counted, not written)" if args.rescue_only else ""))
+
+    if review:
+        print(f"\nHELD FOR REVIEW — not copied; say which to take:")
+        for size, src in sorted(review, reverse=True):
+            print(f"  {size/1073741824:8.1f} GB  {src}")
+    if skipped_big:
+        print(f"\nLargest files this plan leaves behind (look before running):")
+        for size, action, src in sorted(skipped_big, reverse=True)[:TOP_SKIPPED]:
+            print(f"  {size/1048576:10.1f} MB  {action:9}  {src}")
 
     print(f"\n── Execute in elevated PowerShell: ──")
     print(f'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass')
-    print(f'& "{WINDOWS_HOME_WIN}\\harvest-execute.ps1" -Manifest "{HARVESTER_ROOT_WIN}\\manifests\\harvest-{label}.jsonl"')
+    print(f'& "{WINDOWS_HOME_WIN}\\harvest-execute.ps1" -Manifest "{HARVESTER_ROOT_WIN}\\manifests\\{manifest_name}"')
 
 
 if __name__ == '__main__':

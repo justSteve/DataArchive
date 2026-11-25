@@ -71,7 +71,8 @@ class World:
         with mock.patch.object(hp, "HARVESTER_ROOT_WSL", self.harvester), \
                 mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"):
             hp.main()
-        out = self.harvester / "manifests" / f"harvest-{config['label']}.jsonl"
+        stem = f"harvest-{config['label']}" + ("-rescue" if "--rescue-only" in extra else "")
+        out = self.harvester / "manifests" / f"{stem}.jsonl"
         return [json.loads(l) for l in out.read_text().splitlines()]
 
 
@@ -138,6 +139,59 @@ class Plan(unittest.TestCase):
         recs = by_path(self.w.run(self.cfg))
         self.assertEqual(recs["p.jpg"]["src"], "W:\\X1-backup\\Users\\steve\\p.jpg")
         self.assertEqual(recs["p.jpg"]["dst"], "Z:\\Harvest\\X1BK\\Users\\steve\\p.jpg")
+
+
+class Protected(unittest.TestCase):
+    """A file's folder must not be the reason a mail store or database is left behind. [da-rbn]"""
+
+    def setUp(self) -> None:
+        self.w = World()
+        self.addCleanup(self.w.tmp.cleanup)
+        self.w.drive("DTJX", 1)
+        self.w.file(1, "Users/steve/Documents/letter.doc", 100, None)
+        self.w.file(1, "Users/steve/AppData/Local/Microsoft/Outlook/steve.ost", 5000, A)
+        self.w.file(1, "Users/steve/AppData/Local/Temp/junk.bin", 900, None)
+        self.w.file(1, "Windows/System32/sys.mdf", 700, None)
+        self.w.file(1, "Program Files/SQL/DATA/master.mdf", 600, None)
+        self.w.file(1, "Program Files/SQL/DATA/bw33.mdf", 800, B)
+        self.w.file(1, "VMs/big.vhd", 3 * 1073741824, None)
+        self.w.file(1, "Users/steve/AppData/Local/Lync/Tracing/trace.etl.bak", 400, None)
+        self.cfg = {"label": "DTJX", "drive_letter": "E", "scan_id": 1,
+                    "include": ["Users/steve/Documents"], "exclude_ext": [],
+                    "exclude_paths": ["Users/steve/AppData"], "protected_review_gb": 2}
+
+    def test_protected_types_survive_path_skips(self) -> None:
+        recs = by_path(self.w.run(self.cfg))
+        self.assertEqual(recs["letter.doc"]["action"], "copy")
+        self.assertEqual(recs["steve.ost"]["action"], "copy")
+        self.assertEqual(recs["steve.ost"]["rescued"], "protected-type")
+        self.assertEqual(recs["steve.ost"]["dst"],
+                         "Z:\\Harvest\\DTJX\\Users\\steve\\AppData\\Local\\Microsoft\\Outlook\\steve.ost")
+        self.assertEqual(recs["bw33.mdf"]["action"], "copy")
+        self.assertEqual(recs["junk.bin"]["action"], "skip:path")       # ordinary file, still skipped
+        self.assertEqual(recs["sys.mdf"]["action"], "skip:path")        # under Windows
+        self.assertEqual(recs["master.mdf"]["action"], "skip:path")     # SQL Server's own database
+        self.assertEqual(recs["trace.etl.bak"]["action"], "skip:path")  # a trace log, not a backup
+        self.assertEqual(recs["big.vhd"]["action"], "review:large")     # held, not silently dropped
+        self.assertIsNone(recs["big.vhd"]["dst"])
+
+    def test_rescue_only_lists_just_the_rescues_and_spares_the_main_manifest(self) -> None:
+        main = self.w.harvester / "manifests" / "harvest-DTJX.jsonl"
+        main.write_text("ORIGINAL\n")
+        self.w.on_z("Harvest/DTJX/Program Files/SQL/DATA/bw33.mdf", 800)   # brought over earlier
+        recs = by_path(self.w.run(self.cfg, "--rescue-only"))
+        self.assertEqual(main.read_text(), "ORIGINAL\n")
+        self.assertEqual(sorted(recs), ["big.vhd", "bw33.mdf", "steve.ost"])
+        self.assertEqual(recs["steve.ost"]["action"], "copy")
+        self.assertEqual(recs["bw33.mdf"]["action"], "skip:present")
+        self.assertEqual(recs["big.vhd"]["action"], "review:large")
+
+    def test_rescued_file_already_on_z_by_hash_is_a_dupe(self) -> None:
+        (self.w.harvester / "progress" / "harvest-HFJR.progress.jsonl").write_text(
+            json.dumps({"dst": "Z:\\Harvest\\HFJR\\o.ost", "status": "done", "bytes": 5000, "hash": A}) + "\n")
+        self.w.on_z("Harvest/HFJR/o.ost", 5000)
+        recs = by_path(self.w.run(self.cfg, "--rescue-only"))
+        self.assertEqual(recs["steve.ost"]["action"], "skip:dupe")
 
 
 if __name__ == "__main__":

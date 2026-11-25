@@ -47,16 +47,37 @@ ALWAYS_SKIP_DIRS = {
     'windows.old', '.trash', 'config.msi', 'recovery', '$winreagent',
 }
 
-# Windows boot directories to skip (top-level only, when --windows-boot)
+# With --windows-boot, the OS folder is skipped outright (top-level only).
 WINDOWS_BOOT_DIRS = {
-    'windows', 'program files', 'program files (x86)',
+    'windows',
 }
 
-# Smart subdirectory skips (cache, temp, dev artifacts)
+# With --windows-boot these are walked, but only protected-type files are recorded:
+# SQL Server keeps its user databases under Program Files (DTJX 2026-11: dozens of
+# multi-GB BW33 .mdf files there were never cataloged, so never harvested; da-rbn).
+PROGRAM_DIRS = {
+    'program files', 'program files (x86)',
+}
+
+# Never walked (dev artifacts, huge and reproducible).
 SMART_SKIP_DIRS = {
-    'cache', 'temp', 'tmp', 'logs',
     'node_modules', '__pycache__', '.git', '.svn',
     'venv', '.venv',
+}
+
+# Walked at any depth, but only protected-type files are recorded.
+RESTRICTED_DIRS = {
+    'cache', 'temp', 'tmp', 'logs',
+}
+
+# File types never dropped because of the folder they sit in: mail stores, databases,
+# disk/backup images, keys and vaults. Keep in step with PROTECTED_EXT in
+# python/harvest_plan.py (this script is stdlib-only and deployed alone to Windows).
+PROTECTED_EXT = {
+    '.ost', '.pst', '.nst', '.mbox', '.mbx', '.dbx', '.nsf', '.olm', '.pab', '.wab',
+    '.mdf', '.ndf', '.ldf', '.bak', '.bacpac', '.mdb', '.accdb',
+    '.vhd', '.vhdx', '.vmdk', '.vdi', '.tib', '.gho',
+    '.kdbx', '.pfx', '.p12', '.ppk', '.qdf', '.qbw', '.qbb', '.one',
 }
 
 # System files to skip
@@ -219,6 +240,30 @@ def prune_dirs(root: str, dirs: list, is_top: bool, windows_boot: bool) -> None:
                and not is_dir_link(os.path.join(root, d))]
 
 
+def walk_drive(drive_root: str, windows_boot: bool, onerror=None):
+    """os.walk with the skip rules applied. Yields (root, filenames).
+
+    Inside a restricted folder (Program Files under --windows-boot; cache/temp/tmp/logs
+    anywhere) and everything below it, only PROTECTED_EXT files are yielded.
+    """
+    drive_root_path = Path(drive_root)
+    restricted = set()   # directories still to be visited that are restricted
+    for root, dirs, files in os.walk(drive_root, onerror=onerror):
+        is_top = Path(root) == drive_root_path
+        prune_dirs(root, dirs, is_top, windows_boot)
+        here = root in restricted
+        restricted.discard(root)
+        for d in dirs:
+            low = d.lower()
+            if (here or low in RESTRICTED_DIRS
+                    or (windows_boot and is_top and low in PROGRAM_DIRS)):
+                restricted.add(os.path.join(root, d))
+        names = [f for f in files if not should_skip_file(f)]
+        if here:
+            names = [f for f in names if os.path.splitext(f)[1].lower() in PROTECTED_EXT]
+        yield root, names
+
+
 def _record_unreadable(err: OSError) -> None:
     UNREADABLE_DIRS.append(f"{getattr(err, 'filename', '?')}: {err.strerror or err}")
 
@@ -246,11 +291,8 @@ def compute_sha256(filepath: str) -> str | None:
 def count_files(drive_root: str, windows_boot: bool) -> int:
     """Quick count of files for progress bar sizing."""
     count = 0
-    drive_root_path = Path(drive_root)
-    for root, dirs, files in os.walk(drive_root):
-        is_top = Path(root) == drive_root_path
-        prune_dirs(root, dirs, is_top, windows_boot)
-        count += len([f for f in files if not should_skip_file(f)])
+    for _root, names in walk_drive(drive_root, windows_boot):
+        count += len(names)
     return count
 
 
@@ -276,7 +318,8 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
 
     Args:
         drive_root: Root path (e.g. "H:\\")
-        windows_boot: If True, skip Windows/Program Files at top level
+        windows_boot: If True, skip Windows at top level; Program Files is walked
+            for protected file types only
         enable_hash: Compute SHA-256 for files >= MIN_HASH_SIZE
         show_progress: Show tqdm progress bar (requires tqdm)
 
@@ -298,19 +341,8 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
         else:
             print("(tqdm not installed — no progress bar)", file=sys.stderr)
 
-    for root, dirs, files in os.walk(drive_root, onerror=_record_unreadable):
-        root_path = Path(root)
-        is_top = root_path == drive_root_path
-
-        # Prune skip-listed dirs and junctions/symlinks in place
-        prune_dirs(root, dirs, is_top, windows_boot)
-
+    for root, files in walk_drive(drive_root, windows_boot, onerror=_record_unreadable):
         for fname in files:
-            if should_skip_file(fname):
-                if pbar:
-                    pbar.update(1)
-                continue
-
             filepath = os.path.join(root, fname)
 
             try:
@@ -388,7 +420,7 @@ def main():
     parser.add_argument(
         "--windows-boot",
         action="store_true",
-        help="Skip Windows/Program Files at drive root",
+        help="Skip Windows at drive root; record only databases, mail stores, images and keys under Program Files",
     )
     parser.add_argument(
         "--output", "-o",
