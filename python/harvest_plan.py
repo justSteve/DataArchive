@@ -255,6 +255,9 @@ def main():
                         help='for a drive already harvested: leave harvest-<LABEL>.jsonl alone and '
                              'write harvest-<LABEL>-rescue.jsonl holding only the protected-type '
                              'files the config path rules skip (see PROTECTED_EXT)')
+    parser.add_argument('--suffix', default=None,
+                        help='write harvest-<LABEL>-<suffix>.jsonl instead of harvest-<LABEL>.jsonl: '
+                             'a supplemental plan (e.g. after a rescan) that leaves the original alone')
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -334,7 +337,8 @@ def main():
     print(f"  {len(files)} total files in scan")
 
     # Build manifest
-    manifest_name = f"harvest-{label}-rescue.jsonl" if args.rescue_only else f"harvest-{label}.jsonl"
+    suffix = args.suffix or ("rescue" if args.rescue_only else None)
+    manifest_name = f"harvest-{label}-{suffix}.jsonl" if suffix else f"harvest-{label}.jsonl"
     manifest_path = HARVESTER_ROOT_WSL / "manifests" / manifest_name
     stats = defaultdict(int)
     stats['total_copy_bytes'] = 0
@@ -419,14 +423,17 @@ def main():
 
             dst_path = f"{staging_root}\\{path.replace('/', chr(92))}"
 
-            if rescued:
-                # Already brought over by an earlier supplemental run (same place, same size)?
-                if args.verify_root and _same_size(archive_path(dst_path, args.verify_root), size_bytes):
-                    rec["action"] = "skip:present"
-                    rec["dst"] = None
-                    stats['skip:present'] += 1
+            # Already brought over by an earlier run of this drive (same place, same size)?
+            # Catches unhashed files, which the fingerprint check above cannot see.
+            if args.verify_root and _same_size(archive_path(dst_path, args.verify_root), size_bytes):
+                rec["action"] = "skip:present"
+                rec["dst"] = None
+                stats['skip:present'] += 1
+                if rescued or not args.rescue_only:
                     mf.write(json.dumps(rec) + '\n')
-                    continue
+                continue
+
+            if rescued:
                 if size_bytes >= review_bytes:
                     rec["action"] = "review:large"
                     rec["dst"] = None
@@ -471,9 +478,9 @@ def main():
     print(f"  Skip(dupe): {stats['skip:dupe']:>8} files")
     print(f"    copied because the twin was not on the archive disk: {stats['dupe_unverified']:>6}")
     print(f"  Skip(zero): {stats['skip:zero']:>8} files")
+    print(f"  Skip(present): {stats['skip:present']:>5} files  (same path and size already on the archive)")
     print(f"  Protected types outside the config's folders (mail, databases, images, keys):")
     print(f"    rescued into Copy:      {stats['rescued']:>6}  ({stats['rescued_bytes']/1073741824:.2f} GB)")
-    print(f"    already on the archive: {stats['skip:present']:>6}")
     print(f"    held for review (>= {review_bytes/1073741824:.0f} GB each): {stats['review:large']:>4}  ({stats['review_bytes']/1073741824:.1f} GB)")
     not_files = ('total_copy_bytes', 'shadow_flagged', 'dupe_unverified', 'rescued',
                  'rescued_bytes', 'review_bytes')
