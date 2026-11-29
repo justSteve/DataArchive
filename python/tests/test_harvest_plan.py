@@ -194,5 +194,23 @@ class Protected(unittest.TestCase):
         self.assertEqual(recs["steve.ost"]["action"], "skip:dupe")
 
 
+class ZeroFilled(unittest.TestCase):
+    """A file whose hash is that of all-zero bytes has nothing to copy. [da-83a]"""
+
+    def test_zero_filled_is_skipped_but_real_content_is_copied(self) -> None:
+        import hashlib
+        w = World()
+        self.addCleanup(w.tmp.cleanup)
+        w.drive("SVNK", 1)
+        w.file(1, "Users/steve/OneDrive/Photos/ph.jpg", 4096, hashlib.sha256(bytes(4096)).hexdigest())
+        w.file(1, "Users/steve/OneDrive/Photos/real.jpg", 4096, A)
+        w.file(1, "Users/steve/OneDrive/Photos/nohash.jpg", 4096, None)
+        recs = by_path(w.run({"label": "SVNK", "drive_letter": "K", "scan_id": 1, "exclude_paths": []}))
+        self.assertEqual(recs["ph.jpg"]["action"], "skip:zero-filled")
+        self.assertIsNone(recs["ph.jpg"]["dst"])
+        self.assertEqual(recs["real.jpg"]["action"], "copy")
+        self.assertEqual(recs["nohash.jpg"]["action"], "copy")
+
+
 if __name__ == "__main__":
     unittest.main()

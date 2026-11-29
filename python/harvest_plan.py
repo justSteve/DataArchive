@@ -22,6 +22,8 @@ import json
 import sqlite3
 import argparse
 import fnmatch
+import functools
+import hashlib
 from pathlib import Path
 from collections import defaultdict
 
@@ -201,6 +203,24 @@ def load_claimed_hashes(progress_dir):
 
 
 
+ZERO_CHECK_MAX = 4 * 1073741824  # hashing zeros above this costs more than it saves
+
+
+@functools.lru_cache(maxsize=None)
+def zero_hash(size):
+    """sha256 of `size` zero bytes. A file whose catalog hash equals this has no content:
+    OneDrive placeholders on SVNK were stored on disk as all zeros (16,445 files, 34.9 GB).
+    Copying them only puts empty files on Z. [da-83a]"""
+    h = hashlib.sha256()
+    chunk = bytes(min(size, 1 << 20))
+    left = size
+    while left:
+        n = min(left, len(chunk))
+        h.update(chunk[:n])
+        left -= n
+    return h.hexdigest()
+
+
 def normalize_path(p):
     """Normalize separators to forward slash for matching."""
     return p.replace('\\', '/')
@@ -370,6 +390,15 @@ def main():
                     mf.write(json.dumps(rec) + '\n')
                 continue
 
+            # Zero-filled: has a size but every byte is zero (cloud placeholders)
+            if h and size_bytes <= ZERO_CHECK_MAX and h == zero_hash(size_bytes):
+                rec["action"] = "skip:zero-filled"
+                rec["dst"] = None
+                stats['skip:zero-filled'] += 1
+                if not args.rescue_only:
+                    mf.write(json.dumps(rec) + '\n')
+                continue
+
             # Excluded extension
             if ext_lower in exclude_ext:
                 rec["action"] = "skip:ext"
@@ -478,6 +507,7 @@ def main():
     print(f"  Skip(dupe): {stats['skip:dupe']:>8} files")
     print(f"    copied because the twin was not on the archive disk: {stats['dupe_unverified']:>6}")
     print(f"  Skip(zero): {stats['skip:zero']:>8} files")
+    print(f"  Skip(zero-filled): {stats['skip:zero-filled']:>3} files  (every byte zero, e.g. cloud placeholders)")
     print(f"  Skip(present): {stats['skip:present']:>5} files  (same path and size already on the archive)")
     print(f"  Protected types outside the config's folders (mail, databases, images, keys):")
     print(f"    rescued into Copy:      {stats['rescued']:>6}  ({stats['rescued_bytes']/1073741824:.2f} GB)")
