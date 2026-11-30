@@ -121,6 +121,7 @@ def candidates(conn: sqlite3.Connection, recheck: bool = False) -> dict[str, lis
         JOIN scans s ON s.scan_id = f.scan_id
         JOIN drives d ON d.drive_id = s.drive_id
         WHERE lower(f.extension) IN ({marks})
+          AND length(h.hash_value) = 64  -- Tera1A scans 30/32 hold 1,228 empty hashes [da-fmd]
           AND {scope}
         ORDER BY lower(h.hash_value), f.file_id
         """,
