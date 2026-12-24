@@ -24,8 +24,9 @@ any of its rows is settled. Everything else is an exception, written by name to
 <harvester>/reconcile/reconcile-<LABEL>.jsonl with the reason and the last copy error.
 Nothing on Z or on a source drive is written or read; only the listing is.
 
-"On Z by hash" uses recorded hashes (progress 'done' rows and the catalog) of files the
-listing shows at the recorded size. It does not re-read file content.
+"On Z by hash" uses recorded hashes (progress 'done' rows, the catalog, and the hashes
+harvest_ledger.py --hash-missing read from Z) of files the listing shows at the recorded
+size. It does not re-read file content.
 
 Usage:
     python3 python/harvest_reconcile.py                 # every label, fresh listing of Z:\Harvest
@@ -169,6 +170,21 @@ def add_catalog_hashes(db_path: str, on_z: dict[str, int], z_hashes: set[str]) -
     db.close()
 
 
+def add_hashed_on_z(cache_path: str, on_z: dict[str, int], z_hashes: set[str]) -> int:
+    """Hashes harvest_ledger.py --hash-missing took by reading the files on Z; one counts
+    while the listing still shows the file at the size it was hashed at."""
+    if not os.path.exists(cache_path):
+        return 0
+    db = sqlite3.connect(f'file:{cache_path}?mode=ro', uri=True)
+    n = 0
+    for rel, size, h in db.execute('SELECT rel_path, size, sha256 FROM z_hashes'):
+        if on_z.get(rel.lower()) == size and h:
+            z_hashes.add(h)
+            n += 1
+    db.close()
+    return n
+
+
 def judge(rec: dict, on_z: dict[str, int], z_hashes: set[str], last: dict[str, dict]):
     """-> (outcome, detail) for one manifest row, or None when the row needs no check."""
     action = rec.get('action')
@@ -258,6 +274,8 @@ def main() -> int:
     ap.add_argument('--label', action='append', help='drive label; repeat for several (default: all)')
     ap.add_argument('--listing', help='existing robocopy listing of Z:\\Harvest (default: make a fresh one)')
     ap.add_argument('--db', default=hp.DB_PATH)
+    ap.add_argument('--hash-cache', default='data/z-hashes.db',
+                    help='hashes read from Z by harvest_ledger.py --hash-missing')
     ap.add_argument('--json-output', action='store_true')
     args = ap.parse_args()
 
@@ -280,6 +298,7 @@ def main() -> int:
 
     z_hashes, last = read_progress(root / 'progress', on_z)
     add_catalog_hashes(args.db, on_z, z_hashes)
+    add_hashed_on_z(args.hash_cache, on_z, z_hashes)
     by_label = labels_from_manifests(root / 'manifests')
     wanted = args.label or sorted(by_label)
     missing = [w for w in wanted if w not in by_label]

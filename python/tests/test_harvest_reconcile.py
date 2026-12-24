@@ -118,6 +118,20 @@ class Label(unittest.TestCase):
             self.assertEqual(rows["D:\\Sql\\DATA\\bw.mdf"]["accepted"], "covered by Z (2026-12-03)")
             self.assertNotIn("accepted", rows["D:\\Users\\s\\mail.ost"])
 
+    def test_hashes_read_from_z_count_while_the_file_is_still_there(self) -> None:
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "z-hashes.db"
+            db = sqlite3.connect(cache)
+            db.execute("CREATE TABLE z_hashes (rel_path TEXT PRIMARY KEY, size INTEGER, sha256 TEXT, hashed_at TEXT)")
+            db.executemany("INSERT INTO z_hashes VALUES (?,?,?,'')",
+                           [("AAAA\\Here.txt", 10, A), ("AAAA\\resized.txt", 10, B), ("AAAA\\gone.txt", 10, "c" * 64)])
+            db.commit()
+            db.close()
+            hashes: set[str] = set()
+            n = hr.add_hashed_on_z(str(cache), {"aaaa\\here.txt": 10, "aaaa\\resized.txt": 11}, hashes)
+            self.assertEqual((n, hashes), (1, {A}))
+
     def test_an_accepted_rule_must_say_why(self) -> None:
         with tempfile.TemporaryDirectory() as t:
             f = Path(t) / "a.json"
