@@ -100,6 +100,69 @@ def is_protected(norm_path, ext_lower):
     return True
 
 
+# ── Photos and videos ─────────────────────────────────────────────────────────
+# Pictures are what the archive is for (Steve, 2026-11-27), so a camera file is not left
+# behind for the folder it sits in either. Sizes come from the 2026-12-24 look at every
+# photo and video the plans had skipped by path with no twin on Z: 62,000 of 64,000 photos
+# were under 100 KB (icons, web art, thumbnails); what is left above these floors is a few
+# hundred files a drive. Raw and phone formats are taken at any size.
+CAMERA_EXT = {'.cr2', '.cr3', '.nef', '.arw', '.dng', '.orf', '.rw2', '.raf', '.heic', '.heif'}
+PHOTO_EXT = {'.jpg', '.jpeg', '.tif', '.tiff', '.png', '.bmp', '.psd'}
+VIDEO_EXT = {'.mp4', '.mov', '.avi', '.mts', '.m2ts', '.wmv', '.mpg', '.mpeg', '.3gp', '.m4v',
+             '.mkv', '.vob', '.asf'}
+PHOTO_MIN_BYTES = 500 * 1024
+VIDEO_MIN_BYTES = 2 * 1024 * 1024
+# Store apps, editor extensions and packages ship large pictures and clips of their own.
+MEDIA_NOISE_FOLDERS = ('/windowsapps/', '/appdata/local/packages/', '/extensions/',
+                       '/node_modules/', '/package cache/', '/winsxs/')
+
+
+def is_personal_media(norm_path, ext_lower, size_bytes):
+    """True for a photo or video big enough to be someone's own, outside app folders."""
+    if ext_lower in CAMERA_EXT:
+        pass
+    elif ext_lower in PHOTO_EXT:
+        if size_bytes < PHOTO_MIN_BYTES:
+            return False
+    elif ext_lower in VIDEO_EXT:
+        if size_bytes < VIDEO_MIN_BYTES:
+            return False
+    else:
+        return False
+    if norm_path.split('/')[0].lower() in PROTECTED_NEVER_PATHS:
+        return False
+    low = '/' + norm_path.lower()
+    return not any(folder in low for folder in MEDIA_NOISE_FOLDERS)
+
+
+# ── Low-value folders ─────────────────────────────────────────────────────────
+# The scanners catalog these since 2026-12-24 (before, they dropped them unseen). Leaving
+# them out is decided here and written to the manifest as skip:lowvalue, with the folder
+# name in low_dir. A config can take one back with "keep_dir_names": [".git"].
+LOW_VALUE_ANYWHERE = {'node_modules', '__pycache__', '.git', '.svn', 'venv', '.venv',
+                      '$recycle.bin', '.trash'}
+# Only inside an application-data tree: C:\Temp or a Logs folder among documents is someone's
+# own and follows the config's include rules like any other folder.
+LOW_VALUE_IN_APP = {'cache', 'temp', 'tmp', 'logs'}
+APP_ROOTS = {'appdata', 'programdata', 'program files', 'program files (x86)'}
+
+
+def low_value_dir(norm_path, keep=frozenset()):
+    """Name of the low-value folder a file sits in, or None."""
+    in_app = False
+    for part in norm_path.split('/')[:-1]:
+        p = part.lower()
+        if p in keep:
+            continue
+        if p in LOW_VALUE_ANYWHERE:
+            return p
+        if in_app and (p in LOW_VALUE_IN_APP or p.endswith('cache')):
+            return p
+        if p in APP_ROOTS:
+            in_app = True
+    return None
+
+
 def load_config(config_path):
     with open(config_path) as f:
         return json.load(f)
@@ -276,7 +339,8 @@ def main():
     parser.add_argument('--rescue-only', action='store_true',
                         help='for a drive already harvested: leave harvest-<LABEL>.jsonl alone and '
                              'write harvest-<LABEL>-rescue.jsonl holding only the protected-type '
-                             'files the config path rules skip (see PROTECTED_EXT)')
+                             'files, photos and videos the folder rules skip (see PROTECTED_EXT, '
+                             'is_personal_media)')
     parser.add_argument('--suffix', default=None,
                         help='write harvest-<LABEL>-<suffix>.jsonl instead of harvest-<LABEL>.jsonl: '
                              'a supplemental plan (e.g. after a rescan) that leaves the original alone')
@@ -299,6 +363,7 @@ def main():
     include_root_ext = set(e.lower() for e in config.get('include_root_ext', []))
     exclude_ext = set(e.lower() for e in config.get('exclude_ext', list(DEFAULT_EXCLUDE_EXT)))
     exclude_paths = config.get('exclude_paths', DEFAULT_EXCLUDE_PATHS)
+    keep_dir_names = frozenset(d.lower() for d in config.get('keep_dir_names', []))
 
     staging_root = f"{args.staging}\\{label}"
     review_bytes = int(float(config.get('protected_review_gb', PROTECTED_REVIEW_GB)) * 1073741824)
@@ -371,6 +436,7 @@ def main():
     stats = defaultdict(int)
     stats['total_copy_bytes'] = 0
     skipped_big = []     # (size, action, src) for every path/ext skip; top N printed
+    low_dirs = defaultdict(lambda: [0, 0])   # low-value folder name -> [files, bytes]
     review = []          # (size, src) protected files held for a decision
 
     with open(manifest_path, 'w') as mf:
@@ -427,16 +493,27 @@ def main():
                 # No include list — use exclude paths
                 path_skip = path_matches_exclude(norm_path, exclude_paths)
 
+            low_dir = low_value_dir(norm_path, keep_dir_names)
+
             rescued = False
-            if path_skip:
+            if path_skip or low_dir:
+                # the folder rules do not get to drop these
                 if is_protected(norm_path, ext_lower):
-                    rescued = True          # the folder rules do not get to drop this
+                    rescued = True
                     rec["rescued"] = "protected-type"
+                elif is_personal_media(norm_path, ext_lower, size_bytes):
+                    rescued = True
+                    rec["rescued"] = "media"
                 else:
-                    rec["action"] = "skip:path"
+                    action = "skip:path" if path_skip else "skip:lowvalue"
+                    rec["action"] = action
                     rec["dst"] = None
-                    stats['skip:path'] += 1
-                    skipped_big.append((size_bytes, "skip:path", src))
+                    if action == "skip:lowvalue":
+                        rec["low_dir"] = low_dir
+                        low_dirs[low_dir][0] += 1
+                        low_dirs[low_dir][1] += size_bytes
+                    stats[action] += 1
+                    skipped_big.append((size_bytes, action, src))
                     if not args.rescue_only:
                         mf.write(json.dumps(rec) + '\n')
                     continue
@@ -482,6 +559,8 @@ def main():
                     continue
                 stats['rescued'] += 1
                 stats['rescued_bytes'] += size_bytes
+                if rec["rescued"] == "media":
+                    stats['rescued_media'] += 1
 
             # ── Copy ──
             rec["action"] = "copy"
@@ -512,16 +591,20 @@ def main():
     print(f"    of which shadow-flagged: {stats['shadow_flagged']:>6}  (name+size match on unhashed drives)")
     print(f"  Skip(ext):  {stats['skip:ext']:>8} files")
     print(f"  Skip(path): {stats['skip:path']:>8} files")
+    print(f"  Skip(lowvalue): {stats['skip:lowvalue']:>4} files  (inside an included folder, in one of:)")
+    for name, (n, b) in sorted(low_dirs.items(), key=lambda kv: -kv[1][1]):
+        print(f"      {name:<16} {n:>8} files  {b/1073741824:8.2f} GB")
     print(f"  Skip(dupe): {stats['skip:dupe']:>8} files")
     print(f"    copied because the twin was not on the archive disk: {stats['dupe_unverified']:>6}")
     print(f"  Skip(zero): {stats['skip:zero']:>8} files")
     print(f"  Skip(zero-filled): {stats['skip:zero-filled']:>3} files  (every byte zero, e.g. cloud placeholders)")
     print(f"  Skip(present): {stats['skip:present']:>5} files  (same path and size already on the archive)")
-    print(f"  Protected types outside the config's folders (mail, databases, images, keys):")
-    print(f"    rescued into Copy:      {stats['rescued']:>6}  ({stats['rescued_bytes']/1073741824:.2f} GB)")
+    print(f"  Protected types outside the config's folders (mail, databases, images, keys, photos, videos):")
+    print(f"    rescued into Copy:      {stats['rescued']:>6}  ({stats['rescued_bytes']/1073741824:.2f} GB), "
+          f"{stats['rescued_media']} of them photos/videos")
     print(f"    held for review (>= {review_bytes/1073741824:.0f} GB each): {stats['review:large']:>4}  ({stats['review_bytes']/1073741824:.1f} GB)")
     not_files = ('total_copy_bytes', 'shadow_flagged', 'dupe_unverified', 'rescued',
-                 'rescued_bytes', 'review_bytes')
+                 'rescued_bytes', 'rescued_media', 'review_bytes')
     total = sum(v for k, v in stats.items() if k not in not_files)
     print(f"  Total:      {total:>8} files" + ("  (rescue-only: skips are counted, not written)" if args.rescue_only else ""))
 
@@ -532,7 +615,7 @@ def main():
     if skipped_big:
         print(f"\nLargest files this plan leaves behind (look before running):")
         for size, action, src in sorted(skipped_big, reverse=True)[:TOP_SKIPPED]:
-            print(f"  {size/1048576:10.1f} MB  {action:9}  {src}")
+            print(f"  {size/1048576:10.1f} MB  {action:13}  {src}")
 
     print(f"\n── Execute in elevated PowerShell: ──")
     print(f'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass')

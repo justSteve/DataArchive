@@ -431,6 +431,16 @@ class Database:
             ])
             logger.debug(f"Inserted {len(files)} files for scan: {scan_id}")
     
+    def insert_scan_gaps(self, scan_id: int, gaps: List[Dict[str, Any]]) -> int:
+        """Record what a scan did not read (table scan_gaps, migration 005)."""
+        if not gaps:
+            return 0
+        with self.get_connection("insert_scan_gaps") as conn:
+            conn.executemany(
+                "INSERT INTO scan_gaps (scan_id, kind, path, detail) VALUES (?, ?, ?, ?)",
+                [(scan_id, g['kind'], g['path'], g.get('detail')) for g in gaps])
+        return len(gaps)
+
     def get_scan_info(self, scan_id: int) -> Optional[Dict]:
         """Get scan information"""
         with self.get_connection() as conn:

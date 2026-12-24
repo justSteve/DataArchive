@@ -16,16 +16,18 @@ logger = get_logger(__name__)
 class FileScanner:
     """Scan file systems and catalog files"""
 
-    # Windows system directories to skip on boot drives (reduced list)
-    WINDOWS_BOOT_DIRS = [
-        'Windows', 'Program Files', 'Program Files (x86)'
-    ]
+    # The scanner catalogs everything it can reach; what is worth copying is the
+    # planner's decision (harvest_plan.py). Before 2026-12-24 this class dropped any
+    # folder named cache/temp/tmp/logs/node_modules/.git/venv and every file under a
+    # 'vendor' or 'packages' folder before the catalog saw them (da-rnq F5).
 
-    # Always skip these directories (on any drive)
-    ALWAYS_SKIP_DIRS = [
-        '$RECYCLE.BIN', 'System Volume Information', '$Windows.~BT',
-        'Windows.old', '.Trash', '.cache', 'Config.Msi', 'Recovery',
-        '$WinREAgent'
+    # With is_windows_boot, the OS folder at the drive root is not walked.
+    WINDOWS_BOOT_DIRS = ['Windows']
+
+    # OS-owned folders at the drive root, never walked.
+    OS_ROOT_DIRS = [
+        'System Volume Information', '$Windows.~BT', '$Windows.~WS',
+        'Config.Msi', 'Recovery', '$WinREAgent'
     ]
 
     # System files to skip
@@ -42,6 +44,8 @@ class FileScanner:
         self.skipped_count = 0
         self.error_count = 0
         self.priority_stats = {'high': 0, 'medium': 0, 'low': 0, 'skip': 0}
+        # What the scan did not read: {'kind', 'path', 'detail'} (table scan_gaps)
+        self.gaps = []
         logger.info(f"FileScanner initialized for: {drive_path} (Windows boot: {is_windows_boot}, priority filtering: {enable_priority_filtering})")
     
     def count_files(self) -> int:
@@ -51,8 +55,10 @@ class FileScanner:
         
         try:
             for root, dirs, files in os.walk(self.drive_path):
-                # Skip problematic directories
-                dirs[:] = [d for d in dirs if not self._should_skip_directory(d)]
+                rel_root = str(Path(root).relative_to(self.drive_path))
+                dirs[:] = [d for d in dirs
+                           if not self._should_skip_directory(d, rel_root)
+                           and not os.path.islink(os.path.join(root, d))]
                 count += len(files)
         except Exception as e:
             logger.error(f"Error counting files: {e}")
@@ -91,7 +97,7 @@ class FileScanner:
         file_count = 0
 
         try:
-            for root, dirs, files in os.walk(self.drive_path):
+            for root, dirs, files in os.walk(self.drive_path, onerror=self._unreadable):
                 # Get relative path for subdirectory filtering
                 root_path = Path(root)
                 try:
@@ -99,8 +105,19 @@ class FileScanner:
                 except ValueError:
                     rel_root = root_path
 
-                # Filter out directories to skip (context-aware)
-                dirs[:] = [d for d in dirs if not self._should_skip_directory(d, str(rel_root))]
+                # Only OS folders at the root are left out; each is named in self.gaps
+                keep = []
+                for d in dirs:
+                    if self._should_skip_directory(d, str(rel_root)):
+                        self.skipped_count += 1
+                        self.gaps.append({'kind': 'not-walked', 'path': os.path.join(root, d),
+                                          'detail': 'os-folder'})
+                    elif os.path.islink(os.path.join(root, d)):
+                        self.gaps.append({'kind': 'link', 'path': os.path.join(root, d),
+                                          'detail': 'symlink, not followed'})
+                    else:
+                        keep.append(d)
+                dirs[:] = keep
 
                 for filename in files:
                     # Skip system files
@@ -114,18 +131,12 @@ class FileScanner:
                     try:
                         file_info = self._get_file_info(filepath)
                         if file_info:
-                            # Classify file priority
+                            # Classify file priority. A label only: a 'skip' file is
+                            # still cataloged, and the planner rules on it.
                             if self.enable_priority_filtering:
                                 priority = classify_file_priority(file_info['path'], file_info['size_bytes'])
                                 file_info['priority'] = priority
                                 self.priority_stats[priority] += 1
-
-                                # Skip files marked for skipping
-                                if priority == 'skip':
-                                    self.skipped_count += 1
-                                    if pbar:
-                                        pbar.update(1)
-                                    continue
 
                             # Inline hash computation
                             if enable_hashing and file_info['size_bytes'] >= min_hash_size:
@@ -133,7 +144,8 @@ class FileScanner:
                                 if quick_hash:
                                     file_info['quick_hash'] = quick_hash
                                 elif error:
-                                    logger.debug(f"Hash error for {filename}: {error}")
+                                    self.gaps.append({'kind': 'hash-failed', 'path': filepath,
+                                                      'detail': str(error)})
 
                             yield file_info
                             file_count += 1
@@ -144,8 +156,10 @@ class FileScanner:
                         if pbar:
                             pbar.update(1)
 
-                    except (PermissionError, OSError):
+                    except (PermissionError, OSError) as e:
                         self.error_count += 1
+                        self.gaps.append({'kind': 'stat-failed', 'path': filepath,
+                                          'detail': e.strerror or str(e)})
                         if pbar:
                             pbar.update(1)
                         continue
@@ -159,7 +173,7 @@ class FileScanner:
 
         # Build summary message
         summary = f"Scan complete: {file_count:,} files processed, " \
-                  f"{self.error_count} errors, {self.skipped_count} skipped"
+                  f"{self.error_count} errors, {len(self.gaps)} not read (scan_gaps)"
 
         if self.enable_priority_filtering:
             summary += f" | Priority: high={self.priority_stats['high']:,}, " \
@@ -192,60 +206,33 @@ class FileScanner:
             }
         except (PermissionError, OSError) as e:
             # Common in WSL for Windows system files (pagefile.sys, .edb, etc.)
-            # Log at debug level to avoid spam - these are expected
-            logger.debug(f"Skipped inaccessible file {filepath}: {e}")
+            self.gaps.append({'kind': 'stat-failed', 'path': filepath,
+                              'detail': e.strerror or str(e)})
             return None
         except Exception as e:
             # Unexpected errors should still be logged
             logger.warning(f"Unexpected error for {filepath}: {e}")
             return None
     
+    def _unreadable(self, err: OSError) -> None:
+        self.gaps.append({'kind': 'unreadable-dir', 'path': str(getattr(err, 'filename', '?')),
+                          'detail': err.strerror or str(err)})
+
     def _should_skip_directory(self, dirname: str, parent_path: str = '') -> bool:
         """
-        Check if directory should be skipped (context-aware filtering)
+        True for a folder that is not walked: OS-owned, at the drive root (or the
+        Windows folder inside Windows.old).
 
         Args:
             dirname: Directory name
             parent_path: Parent path (relative to drive root) for context
         """
-        # Always skip these directories
-        for pattern in self.ALWAYS_SKIP_DIRS:
-            if pattern.lower() == dirname.lower():
-                logger.debug(f"Skipping always-skip directory: {dirname}")
-                self.skipped_count += 1
+        lower = dirname.lower()
+        if parent_path in ('', '.'):
+            if lower in (d.lower() for d in self.OS_ROOT_DIRS):
                 return True
-
-        # Skip Windows system directories on boot drives (top-level only)
-        if self.is_windows_boot and parent_path in ('', '.'):
-            for pattern in self.WINDOWS_BOOT_DIRS:
-                if pattern.lower() == dirname.lower():
-                    logger.info(f"Skipping Windows boot directory: {dirname}")
-                    self.skipped_count += 1
-                    return True
-
-        # Smart subdirectory filtering (cache, temp, logs, node_modules)
-        if self.enable_priority_filtering:
-            skip_subdirs = [
-                'cache', 'Cache', 'CACHE',
-                'temp', 'Temp', 'tmp',
-                'logs', 'Logs',
-                'node_modules',
-                '__pycache__',
-                '.git', '.svn',
-                'venv', '.venv',
-            ]
-            if dirname in skip_subdirs:
-                logger.debug(f"Skipping subdirectory: {parent_path}/{dirname}")
-                self.skipped_count += 1
-                return True
-
-            # Skip browser cache directories
-            if 'Cache' in dirname and ('Chrome' in parent_path or 'Firefox' in parent_path):
-                logger.debug(f"Skipping browser cache: {parent_path}/{dirname}")
-                self.skipped_count += 1
-                return True
-
-        return False
+            return self.is_windows_boot and lower in (d.lower() for d in self.WINDOWS_BOOT_DIRS)
+        return parent_path.lower() == 'windows.old' and lower == 'windows'
 
     def _should_skip_file(self, filename: str) -> bool:
         """Check if file should be skipped"""

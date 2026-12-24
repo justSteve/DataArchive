@@ -20,6 +20,7 @@ refused unless --serial names the drive's registered synthetic serial
 JSONL format expected:
     Line 1:  {"type": "drive", "serial_number": "...", "model": "...", ...}
     Lines:   {"type": "file",  "path": "...", "size_bytes": ..., ...}
+    Lines:   {"type": "gap",   "kind": "...", "path": "...", "detail": "..."}  (into scan_gaps)
     Last:    {"type": "summary", "total_files": ..., ...}
 """
 
@@ -110,6 +111,7 @@ def main():
     # ---------------------------------------------------------------
     drive_rec = None
     file_recs = []
+    gap_recs = []
     summary_rec = None
 
     for rec in read_jsonl(jsonl_path):
@@ -118,8 +120,14 @@ def main():
             drive_rec = rec
         elif rtype == "file":
             file_recs.append(rec)
+        elif rtype == "gap":
+            gap_recs.append(rec)
         elif rtype == "summary":
             summary_rec = rec
+            # scans made before 2026-12-24 list unreadable folders in the summary
+            for d in rec.get("unreadable_dirs") or []:
+                path, _, detail = str(d).rpartition(": ")
+                gap_recs.append({"kind": "unreadable-dir", "path": path or str(d), "detail": detail})
         else:
             print(f"WARNING: unknown record type '{rtype}', skipping", file=sys.stderr)
 
@@ -144,6 +152,12 @@ def main():
         print(f"  Summary: {summary_rec.get('total_files', '?')} files, "
               f"{summary_rec.get('errors', '?')} errors, "
               f"{summary_rec.get('scan_duration_secs', '?')}s")
+
+    if gap_recs:
+        kinds = {}
+        for g in gap_recs:
+            kinds[g["kind"]] = kinds.get(g["kind"], 0) + 1
+        print("  Not read: " + ", ".join(f"{n:,} {k}" for k, n in sorted(kinds.items())))
 
     hashed_count = sum(1 for f in file_recs if f.get("hash"))
     if hashed_count:
@@ -192,7 +206,7 @@ def main():
             "extension": rec.get("extension", ""),
             "is_hidden": rec.get("is_hidden", False),
             "is_system": rec.get("is_system", False),
-            "priority": "medium",
+            "priority": "low" if rec.get("low_value") else "medium",
         }
         batch.append(file_entry)
         total_files += 1
@@ -219,10 +233,15 @@ def main():
         _insert_hashes(db, scan_id, hashed_paths)
         print(f"  Hash records inserted")
 
-    # 5. Complete scan
+    # 5. What the scan did not read
+    if gap_recs:
+        db.insert_scan_gaps(scan_id, gap_recs)
+        print(f"  Recorded {len(gap_recs):,} gaps (scan_gaps)")
+
+    # 6. Complete scan
     db.complete_scan(scan_id, total_files, total_size)
 
-    # 6. Summary
+    # 7. Summary
     print()
     print("=" * 60)
     print("IMPORT COMPLETE")

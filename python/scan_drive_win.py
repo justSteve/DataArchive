@@ -15,6 +15,7 @@ Usage (from Windows cmd/PowerShell):
 The JSONL output contains three record types:
     {"type": "drive", ...}   — one drive identity record (first line)
     {"type": "file", ...}    — one per scanned file
+    {"type": "gap", ...}     — one per folder or file the scan did not read
     {"type": "summary", ...} — final summary record (last line)
 
 Requirements: Python 3.10+ stdlib only. tqdm is optional (progress bar).
@@ -41,33 +42,32 @@ except ImportError:
 # Constants
 # ---------------------------------------------------------------------------
 
-# Directories to always skip
-ALWAYS_SKIP_DIRS = {
-    '$recycle.bin', 'system volume information', '$windows.~bt',
-    'windows.old', '.trash', 'config.msi', 'recovery', '$winreagent',
+# The scanner catalogs everything it can reach. What is worth copying is the planner's
+# decision (python/harvest_plan.py), recorded per file in the manifest; a folder the
+# scanner never opens is a file nobody can ever decide about (da-rnq F5, 2026-12-24).
+
+# Not walked: OS-owned folders at the drive root. Each is written to the output as a
+# {"type": "gap", "kind": "not-walked"} record, so the catalog says what it leaves out.
+OS_ROOT_DIRS = {
+    'system volume information', '$windows.~bt', '$windows.~ws',
+    'config.msi', 'recovery', '$winreagent',
 }
 
-# With --windows-boot, the OS folder is skipped outright (top-level only).
+# With --windows-boot, the OS folder at the root is not walked either.
 WINDOWS_BOOT_DIRS = {
     'windows',
 }
 
-# With --windows-boot these are walked, but only protected-type files are recorded:
-# SQL Server keeps its user databases under Program Files (DTJX 2026-11: dozens of
-# multi-GB BW33 .mdf files there were never cataloged, so never harvested; da-rbn).
+# Low-value zones, top level only, under --windows-boot.
 PROGRAM_DIRS = {
     'program files', 'program files (x86)',
 }
 
-# Never walked (dev artifacts, huge and reproducible).
-SMART_SKIP_DIRS = {
-    'node_modules', '__pycache__', '.git', '.svn',
-    'venv', '.venv',
-}
-
-# Walked at any depth, but only protected-type files are recorded.
-RESTRICTED_DIRS = {
-    'cache', 'temp', 'tmp', 'logs',
+# Low-value zones at any depth. Every file inside one is cataloged (path, size, dates,
+# low_value: true); only the keep types below are hashed there, since hashing is the cost.
+LOW_VALUE_DIRS = {
+    'node_modules', '__pycache__', '.git', '.svn', 'venv', '.venv',
+    'cache', 'temp', 'tmp', 'logs', '$recycle.bin', '.trash',
 }
 
 # File types never dropped because of the folder they sit in: mail stores, databases,
@@ -79,6 +79,17 @@ PROTECTED_EXT = {
     '.vhd', '.vhdx', '.vmdk', '.vdi', '.tib', '.gho',
     '.kdbx', '.pfx', '.p12', '.ppk', '.qdf', '.qbw', '.qbb', '.one',
 }
+
+# Photos and videos: hashed in a low-value zone too, from this size up, so the planner
+# can tell a camera file from one already on the archive. Keep in step with
+# CAMERA_EXT/PHOTO_EXT/VIDEO_EXT in python/harvest_plan.py.
+MEDIA_EXT = {
+    '.cr2', '.cr3', '.nef', '.arw', '.dng', '.orf', '.rw2', '.raf', '.heic', '.heif',
+    '.jpg', '.jpeg', '.tif', '.tiff', '.png', '.bmp', '.psd',
+    '.mp4', '.mov', '.avi', '.mts', '.m2ts', '.wmv', '.mpg', '.mpeg', '.3gp', '.m4v',
+    '.mkv', '.vob', '.asf',
+}
+MEDIA_HASH_MIN = 100 * 1024
 
 # System files to skip
 SYSTEM_FILES = {
@@ -95,8 +106,18 @@ SYSTEM_FILES = {
 IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003   # junction / volume mount point
 IO_REPARSE_TAG_SYMLINK = 0xA000000C
 
-# Directories os.walk could not open (e.g. Access denied on a foreign profile).
-UNREADABLE_DIRS: list[str] = []
+# Everything the scan could not or did not read, as {"kind", "path", "detail"}:
+#   not-walked      OS folder left out on purpose
+#   link            junction or directory symlink, not followed
+#   unreadable-dir  os.walk could not open it (e.g. Access denied on a foreign profile)
+#   stat-failed     a file that could not be read at all, so it has no file record
+#   hash-failed     a file that is cataloged but could not be read for its hash
+GAPS: list[dict] = []
+
+
+def gap(kind: str, path: str, detail: str = "") -> None:
+    GAPS.append({"kind": kind, "path": path, "detail": detail})
+
 
 HASH_CHUNK_SIZE = 65536  # 64 KB read buffer for SHA-256
 MIN_HASH_SIZE = 1024     # Only hash files >= 1 KB
@@ -209,16 +230,13 @@ def _fallback_identity(drive_path: str) -> dict:
 # File scanning
 # ---------------------------------------------------------------------------
 
-def should_skip_dir(dirname: str, is_top_level: bool, windows_boot: bool) -> bool:
-    """Decide whether to prune a directory."""
+def is_os_dir(dirname: str, rel_parent: str, windows_boot: bool) -> bool:
+    """True for a folder that is not walked: OS-owned, at the root (or the Windows folder
+    inside Windows.old, which holds the previous install's Users beside it)."""
     lower = dirname.lower()
-    if lower in ALWAYS_SKIP_DIRS:
-        return True
-    if windows_boot and is_top_level and lower in WINDOWS_BOOT_DIRS:
-        return True
-    if lower in SMART_SKIP_DIRS:
-        return True
-    return False
+    if rel_parent == "":
+        return lower in OS_ROOT_DIRS or (windows_boot and lower in WINDOWS_BOOT_DIRS)
+    return rel_parent == "windows.old" and lower in WINDOWS_BOOT_DIRS
 
 
 def is_dir_link(path: str) -> bool:
@@ -233,39 +251,56 @@ def is_dir_link(path: str) -> bool:
     return os.path.islink(path)
 
 
-def prune_dirs(root: str, dirs: list, is_top: bool, windows_boot: bool) -> None:
-    """Prune skip-listed and linked directories in place."""
-    dirs[:] = [d for d in dirs
-               if not should_skip_dir(d, is_top, windows_boot)
-               and not is_dir_link(os.path.join(root, d))]
+def walk_drive(drive_root: str, windows_boot: bool, record: bool = False):
+    """os.walk over everything but OS folders and links. Yields (root, filenames, low_value).
 
-
-def walk_drive(drive_root: str, windows_boot: bool, onerror=None):
-    """os.walk with the skip rules applied. Yields (root, filenames).
-
-    Inside a restricted folder (Program Files under --windows-boot; cache/temp/tmp/logs
-    anywhere) and everything below it, only PROTECTED_EXT files are yielded.
+    low_value is True inside a low-value zone (LOW_VALUE_DIRS at any depth; Program Files
+    under --windows-boot) and everything below it. With record=True the folders left out
+    or unreadable are added to GAPS (the counting pass leaves record off).
     """
     drive_root_path = Path(drive_root)
-    restricted = set()   # directories still to be visited that are restricted
+    low = set()   # directories still to be visited that are low-value
+
+    def onerror(err: OSError) -> None:
+        if record:
+            gap("unreadable-dir", str(getattr(err, "filename", "?")), err.strerror or str(err))
+
     for root, dirs, files in os.walk(drive_root, onerror=onerror):
-        is_top = Path(root) == drive_root_path
-        prune_dirs(root, dirs, is_top, windows_boot)
-        here = root in restricted
-        restricted.discard(root)
+        try:
+            rel = str(Path(root).relative_to(drive_root_path)).replace("\\", "/").lower()
+        except ValueError:
+            rel = root.lower()
+        if rel == ".":
+            rel = ""
+        here = root in low
+        low.discard(root)
+        keep = []
         for d in dirs:
-            low = d.lower()
-            if (here or low in RESTRICTED_DIRS
-                    or (windows_boot and is_top and low in PROGRAM_DIRS)):
-                restricted.add(os.path.join(root, d))
-        names = [f for f in files if not should_skip_file(f)]
-        if here:
-            names = [f for f in names if os.path.splitext(f)[1].lower() in PROTECTED_EXT]
-        yield root, names
+            full = os.path.join(root, d)
+            if is_os_dir(d, rel, windows_boot):
+                if record:
+                    gap("not-walked", full, "os-folder")
+            elif is_dir_link(full):
+                if record:
+                    gap("link", full, "junction or symlink, not followed")
+            else:
+                keep.append(d)
+                name = d.lower()
+                if (here or name in LOW_VALUE_DIRS
+                        or (windows_boot and rel == "" and name in PROGRAM_DIRS)):
+                    low.add(full)
+        dirs[:] = keep
+        yield root, [f for f in files if not should_skip_file(f)], here
 
 
-def _record_unreadable(err: OSError) -> None:
-    UNREADABLE_DIRS.append(f"{getattr(err, 'filename', '?')}: {err.strerror or err}")
+def hash_wanted(ext: str, size: int, low_value: bool) -> bool:
+    """Everything of 1 KB or more is hashed, except in a low-value zone, where only
+    protected types and photos/videos are."""
+    if size < MIN_HASH_SIZE:
+        return False
+    if not low_value:
+        return True
+    return ext in PROTECTED_EXT or (ext in MEDIA_EXT and size >= MEDIA_HASH_MIN)
 
 
 def should_skip_file(filename: str) -> bool:
@@ -274,7 +309,7 @@ def should_skip_file(filename: str) -> bool:
 
 
 def compute_sha256(filepath: str) -> str | None:
-    """Compute SHA-256 of a file, returning hex digest or None on error."""
+    """Compute SHA-256 of a file, returning hex digest; None (and a gap) on error."""
     try:
         h = hashlib.sha256()
         with open(filepath, "rb") as f:
@@ -284,14 +319,15 @@ def compute_sha256(filepath: str) -> str | None:
                     break
                 h.update(chunk)
         return h.hexdigest()
-    except (PermissionError, OSError):
+    except OSError as e:
+        gap("hash-failed", filepath, e.strerror or str(e))
         return None
 
 
 def count_files(drive_root: str, windows_boot: bool) -> int:
     """Quick count of files for progress bar sizing."""
     count = 0
-    for _root, names in walk_drive(drive_root, windows_boot):
+    for _root, names, _low in walk_drive(drive_root, windows_boot):
         count += len(names)
     return count
 
@@ -318,14 +354,14 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
 
     Args:
         drive_root: Root path (e.g. "H:\\")
-        windows_boot: If True, skip Windows at top level; Program Files is walked
-            for protected file types only
-        enable_hash: Compute SHA-256 for files >= MIN_HASH_SIZE
+        windows_boot: If True, the Windows folder at the root is not walked and
+            Program Files is a low-value zone
+        enable_hash: Compute SHA-256 (see hash_wanted)
         show_progress: Show tqdm progress bar (requires tqdm)
 
     Yields:
         dict with keys: path, size_bytes, modified_date, created_date,
-        extension, hash, is_hidden, is_system
+        extension, hash, is_hidden, is_system, low_value
     """
     drive_root_path = Path(drive_root)
     total = None
@@ -341,13 +377,14 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
         else:
             print("(tqdm not installed — no progress bar)", file=sys.stderr)
 
-    for root, files in walk_drive(drive_root, windows_boot, onerror=_record_unreadable):
+    for root, files, low_value in walk_drive(drive_root, windows_boot, record=True):
         for fname in files:
             filepath = os.path.join(root, fname)
 
             try:
                 stat = os.stat(filepath)
-            except (PermissionError, OSError):
+            except OSError as e:
+                gap("stat-failed", filepath, e.strerror or str(e))
                 if pbar:
                     pbar.update(1)
                 yield None  # signal error
@@ -369,7 +406,7 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
 
             # Hash
             file_hash = None
-            if enable_hash and size >= MIN_HASH_SIZE:
+            if enable_hash and hash_wanted(ext, size, low_value):
                 file_hash = compute_sha256(filepath)
 
             is_hidden, is_system = is_hidden_or_system(filepath)
@@ -386,6 +423,7 @@ def scan_files(drive_root: str, windows_boot: bool, enable_hash: bool,
                 "hash": f"sha256:{file_hash}" if file_hash else None,
                 "is_hidden": is_hidden,
                 "is_system": is_system,
+                "low_value": low_value,
             }
 
     if pbar:
@@ -420,7 +458,7 @@ def main():
     parser.add_argument(
         "--windows-boot",
         action="store_true",
-        help="Skip Windows at drive root; record only databases, mail stores, images and keys under Program Files",
+        help="Do not walk the Windows folder at the drive root; catalog Program Files as low-value (hashes only databases, mail stores, images, keys, photos and videos there)",
     )
     parser.add_argument(
         "--output", "-o",
@@ -506,6 +544,10 @@ def main():
             total_files += 1
             total_size += file_info["size_bytes"]
 
+        # Everything not read, by name (imported into scan_gaps)
+        for g in GAPS:
+            out.write(json.dumps({"type": "gap", **g}, ensure_ascii=False) + "\n")
+
         # Write summary
         duration = time.time() - start_time
         summary = {
@@ -513,7 +555,8 @@ def main():
             "total_files": total_files,
             "total_size_bytes": total_size,
             "errors": error_count,
-            "unreadable_dirs": UNREADABLE_DIRS,
+            "gaps": {k: sum(1 for g in GAPS if g["kind"] == k)
+                     for k in sorted({g["kind"] for g in GAPS})},
             "scan_duration_secs": round(duration, 1),
             "hashing_enabled": args.hash,
             "completed_at": datetime.now().isoformat(),
@@ -528,10 +571,13 @@ def main():
     print(f"  Files:    {total_files:,}", file=sys.stderr)
     print(f"  Size:     {total_size / (1024**3):.2f} GB", file=sys.stderr)
     print(f"  Errors:   {error_count}", file=sys.stderr)
-    if UNREADABLE_DIRS:
-        print(f"  UNREADABLE FOLDERS: {len(UNREADABLE_DIRS)} (not cataloged; run elevated?)", file=sys.stderr)
-        for d in UNREADABLE_DIRS[:15]:
-            print(f"    {d}", file=sys.stderr)
+    if GAPS:
+        print(f"  NOT READ: {len(GAPS)} (listed as gap records in the output)", file=sys.stderr)
+        for kind in sorted({g["kind"] for g in GAPS}):
+            rows = [g for g in GAPS if g["kind"] == kind]
+            print(f"    {kind}: {len(rows)}", file=sys.stderr)
+            for g in rows[:8]:
+                print(f"      {g['path']}  {g['detail']}", file=sys.stderr)
     print(f"  Duration: {duration:.0f}s", file=sys.stderr)
     print(f"  Output:   {output_path}", file=sys.stderr)
     print("=" * 60, file=sys.stderr)

@@ -242,5 +242,65 @@ class ArchiveDiskIsRequired(unittest.TestCase):
         self.assertIn("dupe_unverified", recs[0])
 
 
+class LowValueAndMedia(unittest.TestCase):
+    """The scanners catalog everything since 2026-12-24; leaving a file out is a manifest
+    row, and a camera file is not left out for its folder. [da-rnq F5/F6]"""
+
+    def setUp(self) -> None:
+        self.w = World()
+        self.addCleanup(self.w.tmp.cleanup)
+        self.w.drive("AAAA", 1)
+        self.cfg = {"label": "AAAA", "drive_letter": "D", "scan_id": 1, "include": ["Users"]}
+        MB = 1024 * 1024
+        for path, size in [
+            ("Users/s/proj/node_modules/x/index.js", 3000),
+            ("Users/s/proj/.git/objects/ab/cd", 3000),
+            ("Users/s/AppData/Local/App/Cache/f.dat", 3000),
+            ("Users/s/AppData/Local/Temp/t.txt", 3000),
+            ("Users/s/Documents/Temp/mine.txt", 3000),        # a Temp folder of his own
+            ("Users/s/Documents/Logs/chat.log", 3000),
+            ("Users/s/AppData/Local/Temp/found.pst", 3000),   # protected type in a low-value folder
+            ("Users/s/AppData/Local/Temp/IMG_0001.JPG", 3 * MB),
+            ("Users/s/AppData/Local/Temp/thumb.jpg", 20000),
+            ("Scratch/DCIM/IMG_0002.CR2", 4000),              # outside the include list
+            ("Scratch/DCIM/clip.mov", 5 * MB),
+            ("Scratch/icons/big.png", 2 * MB),
+            ("Scratch/notes.txt", 3000),
+            ("Program Files/WindowsApps/Game/Assets/intro.mp4", 9 * MB),
+            ("Windows/Web/Wallpaper/img0.jpg", 3 * MB),
+        ]:
+            self.w.file(1, path, size, None)
+
+    def actions(self, cfg=None, *extra):
+        return {r["src"].split("\\")[-1]: r for r in self.w.run(cfg or self.cfg, *extra)}
+
+    def test_low_value_folders_are_recorded_skips(self) -> None:
+        recs = self.actions()
+        for name, low_dir in [("index.js", "node_modules"), ("cd", ".git"), ("f.dat", "cache"), ("t.txt", "temp")]:
+            self.assertEqual(recs[name]["action"], "skip:lowvalue", name)
+            self.assertEqual(recs[name]["low_dir"], low_dir)
+        self.assertEqual(recs["mine.txt"]["action"], "copy")    # Temp outside app data is his
+        self.assertEqual(recs["chat.log"]["action"], "copy")
+
+    def test_protected_and_camera_files_survive_folder_rules(self) -> None:
+        recs = self.actions()
+        self.assertEqual((recs["found.pst"]["action"], recs["found.pst"]["rescued"]), ("copy", "protected-type"))
+        for name in ("IMG_0001.JPG", "IMG_0002.CR2", "clip.mov", "big.png"):
+            self.assertEqual((recs[name]["action"], recs[name].get("rescued")), ("copy", "media"), name)
+        self.assertEqual(recs["thumb.jpg"]["action"], "skip:lowvalue")   # under the size floor
+        self.assertEqual(recs["notes.txt"]["action"], "skip:path")
+        self.assertEqual(recs["intro.mp4"]["action"], "skip:path")       # a store app's own clip
+        self.assertEqual(recs["img0.jpg"]["action"], "skip:path")        # the OS folder
+
+    def test_config_can_take_a_low_value_folder_back(self) -> None:
+        recs = self.actions({**self.cfg, "keep_dir_names": [".git"]})
+        self.assertEqual(recs["cd"]["action"], "copy")
+        self.assertEqual(recs["index.js"]["action"], "skip:lowvalue")
+
+    def test_rescue_only_lists_media_too(self) -> None:
+        recs = self.actions(None, "--rescue-only")
+        self.assertEqual(sorted(recs), ["IMG_0001.JPG", "IMG_0002.CR2", "big.png", "clip.mov", "found.pst"])
+
+
 if __name__ == "__main__":
     unittest.main()

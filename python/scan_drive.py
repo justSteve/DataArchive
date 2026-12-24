@@ -80,7 +80,7 @@ def main():
     parser.add_argument(
         '--windows-boot',
         action='store_true',
-        help='Treat as Windows boot drive: skip Windows/Program Files at top level'
+        help='Treat as Windows boot drive: the Windows folder at the root is not walked'
     )
     parser.add_argument(
         '--hash',
@@ -267,6 +267,14 @@ def main():
             if batch:
                 db.insert_files_batch(scan_id, batch)
             
+            if scanner.gaps:
+                db.insert_scan_gaps(scan_id, scanner.gaps)
+                kinds = {}
+                for g in scanner.gaps:
+                    kinds[g['kind']] = kinds.get(g['kind'], 0) + 1
+                logger.warning("Not read (named in scan_gaps): " +
+                               ", ".join(f"{n:,} {k}" for k, n in sorted(kinds.items())))
+
             logger.info(f"✓ File scan complete: {file_count:,} files")
             logger.info(f"  Total size: {total_size / (1024**3):.2f} GB")
             
