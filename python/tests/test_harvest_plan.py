@@ -37,6 +37,7 @@ class World:
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.z = root / "z"
+        (self.z / "Harvest").mkdir(parents=True)
         self.harvester = root / "Harvester"
         (self.harvester / "progress").mkdir(parents=True)
         (self.harvester / "manifests").mkdir()
@@ -210,6 +211,35 @@ class ZeroFilled(unittest.TestCase):
         self.assertIsNone(recs["ph.jpg"]["dst"])
         self.assertEqual(recs["real.jpg"]["action"], "copy")
         self.assertEqual(recs["nohash.jpg"]["action"], "copy")
+
+
+class ArchiveDiskIsRequired(unittest.TestCase):
+    def test_plan_refuses_when_the_archive_disk_is_not_there(self) -> None:
+        w = World()
+        w.drive("AAAA", 1)
+        w.file(1, "Docs/a.txt", 2000, A)
+        cfg = Path(w.tmp.name) / "cfg.json"
+        cfg.write_text(json.dumps({"label": "AAAA", "drive_letter": "D", "scan_id": 1}))
+        argv = ["harvest_plan.py", "--config", str(cfg), "--db", str(w.db_path),
+                "--verify-root", str(Path(w.tmp.name) / "not-mounted")]
+        with mock.patch.object(hp, "HARVESTER_ROOT_WSL", w.harvester), \
+                mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"):
+            with self.assertRaises(SystemExit) as cm:
+                hp.main()
+        self.assertEqual(cm.exception.code, 2)
+        self.assertFalse((w.harvester / "manifests" / "harvest-AAAA.jsonl").exists())
+
+    def test_a_done_record_is_not_a_duplicate_unless_the_copy_is_on_the_disk(self) -> None:
+        # WWYY 2026: 79,705 'done' records, 8 files on Z. A record alone must not cause a skip.
+        w = World()
+        w.drive("AAAA", 1)
+        w.file(1, "Docs/a.txt", 2000, A)
+        (w.harvester / "progress" / "harvest-OLD.progress.jsonl").write_text(
+            json.dumps({"src": "D:\\x\\a.txt", "dst": "W:\\OLD\\x\\a.txt", "status": "done",
+                        "bytes": 2000, "hash": A}) + "\n")
+        recs = w.run({"label": "AAAA", "drive_letter": "D", "scan_id": 1})
+        self.assertEqual(recs[0]["action"], "copy")
+        self.assertIn("dupe_unverified", recs[0])
 
 
 if __name__ == "__main__":

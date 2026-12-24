@@ -137,7 +137,7 @@ def norm_hash(h):
 
 
 # Drives harvested without a progress file: their catalog stands in for the copy record,
-# and --verify-root confirms each twin on disk. Value: the folder their catalog paths sit
+# and the verify root confirms each twin on disk. Value: the folder their catalog paths sit
 # under inside Z:\Harvest\<code> (NASR was scanned at M:\OldNAS, copied to ...\NASR\OldNAS).
 CATALOG_CLAIM_DRIVES = {"DVRC": "", "Tera1A": "", "NASR": "OldNAS\\"}
 
@@ -266,11 +266,13 @@ def main():
     parser = argparse.ArgumentParser(description='Generate harvest manifest')
     parser.add_argument('--config', required=True, help='Path to drive config JSON')
     parser.add_argument('--db', default=DB_PATH, help='Database path')
-    parser.add_argument('--staging', default='W:', help='Staging drive letter')
-    parser.add_argument('--verify-root', default=None,
-                        help='the archive disk as WSL sees it (/mnt/z): a file is skipped as a '
-                             'duplicate only when its twin is there at the same size; otherwise '
-                             'it is copied and marked dupe_unverified')
+    parser.add_argument('--staging', default='Z:\\Harvest', help='Archive folder the copies land in')
+    parser.add_argument('--verify-root', default='/mnt/z',
+                        help='the archive disk as WSL sees it. Always used: a file is skipped as a '
+                             'duplicate only when its twin is on that disk at the same size; otherwise '
+                             'it is copied and marked dupe_unverified. The plan refuses to run when '
+                             '<verify-root>/Harvest is not there (2026-12-24: 3,600 files had been '
+                             'skipped as duplicates of copies that were never on Z; da-rnq)')
     parser.add_argument('--rescue-only', action='store_true',
                         help='for a drive already harvested: leave harvest-<LABEL>.jsonl alone and '
                              'write harvest-<LABEL>-rescue.jsonl holding only the protected-type '
@@ -279,6 +281,12 @@ def main():
                         help='write harvest-<LABEL>-<suffix>.jsonl instead of harvest-<LABEL>.jsonl: '
                              'a supplemental plan (e.g. after a rescan) that leaves the original alone')
     args = parser.parse_args()
+
+    if not os.path.isdir(os.path.join(args.verify_root, 'Harvest')):
+        print(f"ERROR: {args.verify_root}/Harvest is not there. The archive disk must be mounted: "
+              f"a duplicate is only skipped when its twin is seen on it. "
+              f"(sudo mount -t drvfs Z: /mnt/z, or pass --verify-root)")
+        sys.exit(2)
 
     config = load_config(args.config)
     label = config['label']
@@ -318,8 +326,8 @@ def main():
 
     # Drives whose catalog stands in for a progress file (DVRC, the canonical C: capture —
     # its 2026-04 progress log was recovered on 2026-11-23 and is now read too — and
-    # Tera1A, NASR): pre-claim their catalog hashes. Without --verify-root these are
-    # trusted as before; with it, each twin is checked on disk before a skip.
+    # Tera1A, NASR): pre-claim their catalog hashes. A claim is only a pointer to where
+    # the twin should be; each one is checked on the archive disk before a skip.
     for code, prefix in CATALOG_CLAIM_DRIVES.items():
         if code == label:
             continue
@@ -438,7 +446,7 @@ def main():
             # Dedup
             if h and h in claimed:
                 twin = claimed[h]
-                verified = (args.verify_root is None or h in claimed_this_run
+                verified = (h in claimed_this_run
                             or _same_size(archive_path(twin, args.verify_root), size_bytes))
                 if verified:
                     rec["action"] = "skip:dupe"
@@ -454,7 +462,7 @@ def main():
 
             # Already brought over by an earlier run of this drive (same place, same size)?
             # Catches unhashed files, which the fingerprint check above cannot see.
-            if args.verify_root and _same_size(archive_path(dst_path, args.verify_root), size_bytes):
+            if _same_size(archive_path(dst_path, args.verify_root), size_bytes):
                 rec["action"] = "skip:present"
                 rec["dst"] = None
                 stats['skip:present'] += 1

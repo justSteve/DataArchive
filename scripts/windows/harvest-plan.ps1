@@ -13,7 +13,7 @@
 #   & C:\Tools\DataArchive\harvest-plan.ps1 -Label Tera1A -Staging G:
 param(
     [Parameter(Mandatory=$true)][string]$Label,
-    [string]$Staging = "W:"
+    [string]$Staging = "Z:\Harvest"
 )
 
 $repo = "/root/projects/DataArchive"

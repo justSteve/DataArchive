@@ -1,6 +1,6 @@
 #!/bin/bash
 # May and June 2012 Paragon sets: rebuild image -> mount ro -> harvest what Z lacks -> unmount -> drop staging image.
-S=$(cd "$(dirname "$0")" && pwd); B=/mnt/d/backup; ST=/mnt/z/Harvest/_image-staging
+S=$(cd "$(dirname "$0")" && pwd); B=/mnt/d/backup; ST=/mnt/z/_image-staging
 cd /root/projects/DataArchive
 # (no wait loop: a pgrep -f here matched its own launcher and stalled the 2026-11-27 run)
 run() { label=$1; desc=$2; shift 2; img=$ST/$label.img
