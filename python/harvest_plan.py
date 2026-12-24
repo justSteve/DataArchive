@@ -143,7 +143,8 @@ LOW_VALUE_ANYWHERE = {'node_modules', '__pycache__', '.git', '.svn', 'venv', '.v
                       '$recycle.bin', '.trash'}
 # Only inside an application-data tree: C:\Temp or a Logs folder among documents is someone's
 # own and follows the config's include rules like any other folder.
-LOW_VALUE_IN_APP = {'cache', 'temp', 'tmp', 'logs'}
+LOW_VALUE_IN_APP = {'cache', 'temp', 'tmp', 'logs', 'cache2', 'code cache', 'gpucache',
+                    'application cache', 'media cache', 'inetcache'}
 APP_ROOTS = {'appdata', 'programdata', 'program files', 'program files (x86)'}
 
 
@@ -156,7 +157,7 @@ def low_value_dir(norm_path, keep=frozenset()):
             continue
         if p in LOW_VALUE_ANYWHERE:
             return p
-        if in_app and (p in LOW_VALUE_IN_APP or p.endswith('cache')):
+        if in_app and p in LOW_VALUE_IN_APP:   # by name: Outlook's RoamCache is not a cache
             return p
         if p in APP_ROOTS:
             in_app = True
