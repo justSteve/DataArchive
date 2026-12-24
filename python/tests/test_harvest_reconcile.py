@@ -94,6 +94,38 @@ class Label(unittest.TestCase):
                              {"D:\\two": "copy-failed", "D:\\three": "dupe-without-twin"})
             self.assertEqual(rows[0]["detail"], "boom")
 
+    def test_zero_filled_and_accepted_rows_are_not_exceptions(self) -> None:
+        # SVNK: 11,512 all-zero placeholder copies were deleted from Z on purpose; RSTV: the
+        # SQL Server databases were left behind on a ruling. Neither is a failed harvest.
+        import hashlib
+        zero = hashlib.sha256(bytes(2000)).hexdigest()
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            m = t / "harvest-AAAA.jsonl"
+            m.write_text("\n".join(json.dumps(r) for r in [
+                {"action": "copy", "src": "D:\\ph.docx", "size": 2000, "hash": zero, "dst": "Z:\\Harvest\\AAAA\\ph.docx"},
+                {"action": "skip:dupe", "src": "D:\\ph2.docx", "size": 2000, "hash": zero, "dupe_of": "W:\\OLD\\ph"},
+                {"action": "copy", "src": "D:\\Sql\\DATA\\bw.mdf", "size": 10, "dst": "Z:\\Harvest\\AAAA\\Sql\\DATA\\bw.mdf"},
+                {"action": "copy", "src": "D:\\Users\\s\\mail.ost", "size": 10, "dst": "Z:\\Harvest\\AAAA\\Users\\s\\mail.ost"},
+            ]) + "\n")
+            rules = [{"label": "AAAA", "problem": "never-copied", "src_glob": "*\\sql\\data\\*",
+                      "reason": "covered by Z", "decided": "2026-12-03"},
+                     {"label": "BBBB", "problem": "never-copied", "src_glob": "*", "reason": "x", "decided": "y"}]
+            counts, _, out = hr.reconcile_label("AAAA", [m], {}, set(), {}, t / "rec", rules)
+            self.assertEqual(dict(counts), {"zero-filled": 2, "accepted": 1, "never-copied": 1})
+            rows = {r["src"]: r for r in map(json.loads, out.read_text().splitlines())}
+            self.assertEqual(set(rows), {"D:\\Sql\\DATA\\bw.mdf", "D:\\Users\\s\\mail.ost"})
+            self.assertEqual(rows["D:\\Sql\\DATA\\bw.mdf"]["accepted"], "covered by Z (2026-12-03)")
+            self.assertNotIn("accepted", rows["D:\\Users\\s\\mail.ost"])
+
+    def test_an_accepted_rule_must_say_why(self) -> None:
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "a.json"
+            f.write_text(json.dumps([{"label": "A", "problem": "never-copied", "src_glob": "*"}]))
+            with self.assertRaises(ValueError):
+                hr.load_accepted(f)
+        self.assertTrue(all(r["reason"] for r in hr.load_accepted()))   # the repo's own file loads
+
 
 class Progress(unittest.TestCase):
     def test_hash_counts_only_when_the_file_is_on_z_and_a_late_error_does_not_hide_a_success(self) -> None:

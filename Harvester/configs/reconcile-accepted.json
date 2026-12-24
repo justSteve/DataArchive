@@ -1,0 +1,10 @@
+[
+  {
+    "label": "RSTV",
+    "problem": "never-copied",
+    "src_glob": "*\\Program Files\\Microsoft SQL Server\\MSSQL14.MSSQLSERVER\\MSSQL\\DATA\\*",
+    "reason": "SQL Server work databases left behind: sampling showed every one is covered by Z (newest BW data is the 01_27_20 Azure export already on Z)",
+    "decided": "2026-12-03",
+    "ref": "da-mgh, da-0od, commit 690644f"
+  }
+]

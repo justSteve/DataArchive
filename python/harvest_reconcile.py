@@ -10,6 +10,15 @@ file, and checks each planned file against a listing of what is on the archive d
               somewhere else; or it was recorded 'covered' and the covering file is there
   skip:dupe   the twin is on Z: by hash, or at the dupe_of path at the same size
 
+Two kinds of unsettled row are not exceptions:
+
+  zero-filled  the planned file's hash is that of all-zero bytes (a cloud placeholder);
+               there was never anything to keep (SVNK: 11,512 such copies deleted from Z)
+  accepted     a rule in Harvester/configs/reconcile-accepted.json covers it: Steve has
+               ruled that this file stays behind. Each rule names label, problem, a
+               src_glob, the reason and when it was decided. Accepted rows stay in the
+               exceptions file, marked, and are counted apart.
+
 A source file that appears in several manifests (a drive planned twice) is settled if
 any of its rows is settled. Everything else is an exception, written by name to
 <harvester>/reconcile/reconcile-<LABEL>.jsonl with the reason and the last copy error.
@@ -29,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import fnmatch
 import glob
 import json
 import os
@@ -48,6 +58,34 @@ HARVESTER_WIN = hp.HARVESTER_ROOT_WIN
 
 # Outcomes that settle a planned file, best first.
 SETTLED = ('at-destination', 'on-z-by-hash', 'covered', 'twin-on-z-by-hash', 'twin-on-z-by-path')
+# Unsettled, but not a problem: nothing to keep, or ruled on (see the module docstring).
+EXCUSED = ('zero-filled', 'accepted')
+ACCEPTED_PATH = Path(__file__).resolve().parent.parent / 'Harvester' / 'configs' / 'reconcile-accepted.json'
+
+
+def load_accepted(path: Path = ACCEPTED_PATH) -> list[dict]:
+    """Rules for exceptions Steve has accepted. A rule without a reason is refused."""
+    if not path.exists():
+        return []
+    rules = json.loads(path.read_text(encoding='utf-8'))
+    for r in rules:
+        missing = [k for k in ('label', 'problem', 'src_glob', 'reason', 'decided') if not r.get(k)]
+        if missing:
+            raise ValueError(f"{path}: rule {r} lacks {', '.join(missing)}")
+    return rules
+
+
+def accepted_reason(rules: list[dict], label: str, problem: str, src: str) -> str | None:
+    low = (src or '').lower()
+    for r in rules:
+        if r['label'] == label and r['problem'] == problem \
+                and fnmatch.fnmatchcase(low, r['src_glob'].lower()):
+            return f"{r['reason']} ({r['decided']})"
+    return None
+
+
+def is_zero_filled(h: str | None, size: int) -> bool:
+    return bool(h) and 0 < size <= hp.ZERO_CHECK_MAX and h == hp.zero_hash(size)
 
 
 def rel_key(p: str | None) -> str | None:
@@ -174,8 +212,8 @@ def labels_from_manifests(manifest_dir: Path) -> dict[str, list[Path]]:
     return out
 
 
-def reconcile_label(label, manifests, on_z, z_hashes, last, out_dir: Path):
-    best: dict[str, tuple] = {}      # src -> (outcome, detail, size, manifest)
+def reconcile_label(label, manifests, on_z, z_hashes, last, out_dir: Path, accepted=()):
+    best: dict[str, tuple] = {}      # src -> (outcome, detail, size, manifest, hash)
     for mf in manifests:
         with open(mf, encoding='utf-8-sig', errors='replace') as fh:
             for line in fh:
@@ -191,18 +229,27 @@ def reconcile_label(label, manifests, on_z, z_hashes, last, out_dir: Path):
                 if prev and prev[0] in SETTLED:
                     continue
                 if prev is None or verdict[0] in SETTLED:
-                    best[src] = (verdict[0], verdict[1], rec.get('size') or 0, mf.name)
+                    best[src] = (verdict[0], verdict[1], rec.get('size') or 0, mf.name,
+                                 hp.norm_hash(rec.get('hash')))
     counts = collections.Counter()
     nbytes = collections.Counter()
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f'reconcile-{label}.jsonl'
     with open(out_path, 'w', encoding='utf-8') as w:
-        for src, (outcome, detail, size, mname) in best.items():
+        for src, (outcome, detail, size, mname, h) in best.items():
+            row = {'src': src, 'size': size, 'problem': outcome, 'detail': detail, 'manifest': mname}
+            if outcome not in SETTLED and outcome != 'held-for-review':
+                if is_zero_filled(h, size):
+                    outcome = 'zero-filled'
+                else:
+                    why = accepted_reason(accepted, label, outcome, src)
+                    if why:
+                        row['accepted'] = why
+                        outcome = 'accepted'
             counts[outcome] += 1
             nbytes[outcome] += size
-            if outcome not in SETTLED:
-                w.write(json.dumps({'src': src, 'size': size, 'problem': outcome,
-                                    'detail': detail, 'manifest': mname}) + '\n')
+            if outcome not in SETTLED and outcome != 'zero-filled':
+                w.write(json.dumps(row) + '\n')
     return counts, nbytes, out_path
 
 
@@ -240,15 +287,17 @@ def main() -> int:
         print(f"ERROR: no manifest for {', '.join(missing)}", file=sys.stderr)
         return 2
 
+    accepted = load_accepted()
     report = {'listing': listing, 'files_on_z': len(on_z), 'labels': {}}
     problems = 0
     for label in wanted:
         counts, nbytes, out_path = reconcile_label(label, by_label[label], on_z, z_hashes, last,
-                                                   root / 'reconcile')
-        bad = {k: {'files': counts[k], 'bytes': nbytes[k]} for k in counts if k not in SETTLED}
+                                                   root / 'reconcile', accepted)
+        bad = {k: {'files': counts[k], 'bytes': nbytes[k]} for k in counts if k not in SETTLED + EXCUSED}
         problems += sum(v['files'] for k, v in bad.items() if k != 'held-for-review')
         report['labels'][label] = {
             'settled': {'files': sum(counts[k] for k in SETTLED), 'bytes': sum(nbytes[k] for k in SETTLED)},
+            'excused': {k: {'files': counts[k], 'bytes': nbytes[k]} for k in EXCUSED if counts[k]},
             'exceptions': bad, 'exceptions_file': str(out_path)}
 
     if args.json_output:
@@ -260,7 +309,9 @@ def main() -> int:
         for label, r in report['labels'].items():
             ex = ', '.join(f"{k} {v['files']:,} ({v['bytes']/1e9:.2f} GB)"
                            for k, v in sorted(r['exceptions'].items(), key=lambda kv: -kv[1]['bytes']))
-            print(f"{label:8}{r['settled']['files']:>10,}{r['settled']['bytes']/1e9:>9.1f}   {ex or 'none'}")
+            exc = ', '.join(f"{k} {v['files']:,} ({v['bytes']/1e9:.2f} GB)" for k, v in r['excused'].items())
+            print(f"{label:8}{r['settled']['files']:>10,}{r['settled']['bytes']/1e9:>9.1f}   {ex or 'none'}"
+                  + (f"   [not counted: {exc}]" if exc else ''))
         print(f"\nException lists: {root / 'reconcile'}/reconcile-<LABEL>.jsonl")
     return 1 if problems else 0
 
