@@ -1,0 +1,22 @@
+{
+  "_note": "Spare drives that hold files moved off Z to free space [da-5h7]. A drive listed here is an OFFLOAD drive: it may hold the only copy of what its manifest names, so it must not be wiped, reformatted or reused. Each offload writes a manifest (path, size, sha256) to Harvester/configs/offload-<LABEL>.jsonl and to the drive root. Files leave Z only after the copy is verified from the offload drive and Steve approves the named set.",
+  "drives": [
+    {
+      "label": "JJCC",
+      "assigned": "2026-12-25",
+      "assigned_by": "Steve",
+      "media": "SATA SSD, 256,060,514,304 bytes (model and serial hidden by the Sabrent bridge)",
+      "identify_by": {
+        "partition_table": "GPT",
+        "data_volume_ntfs_serial": "C8A077ECA077DF7E",
+        "data_volume_partuuid": "ce88bd8b-6ad8-4d69-8c14-d953718f32cf",
+        "data_volume_bytes": 255415287808,
+        "recovery_volume_ntfs_serial": "9842AB4042AB21CC"
+      },
+      "state_when_assigned": "Empty: data volume created 2026-01-18, 100% free; Recovery partition with files dated 2017-2018; 0 of 400 random 1 MiB samples held data. Docked by mistake 2026-12-25 while looking for the second RSTV RAID member; it is not that member.",
+      "status": "held in reserve (Steve 2026-12-25); nothing copied",
+      "contents": [],
+      "manifest": null
+    }
+  ]
+}
