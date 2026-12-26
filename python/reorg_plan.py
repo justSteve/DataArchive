@@ -21,6 +21,18 @@ Rules classify by FOLDER, in order, first match wins:
          "to": "Mail\\{label}"} puts every .ost flat in Mail\\<LABEL>.
   files  optional list of file-name patterns ('*.ost'); the rule then claims only those.
   stay   true: the files keep their place (already final, e.g. ClipMate).
+  out    instead of "to", for files that get no place in the new tree; "why" is required
+         and is the heading they are listed under:
+           "drop"    not kept (program files, caches, Docker).
+           "unpack"  a container (disk image, backup set, archive): its contents are
+                     harvested first, then the container itself is not kept.
+           "review"  Steve looks at it; it stays where it is until he rules.
+
+Verdicts (Harvester/configs/reorg-verdicts.jsonl, written by tools/reorg_inspect.py) settle
+single files that a folder rule cannot: {"path", "out": keep|drop|unpack|review, "why"}.
+A verdict other than keep overrides whatever rule claimed the file.
+Rulings (Harvester/configs/reorg-rulings.jsonl, same format, written by hand from what Steve
+decides on files listed for review) override verdicts; the inspector never rewrites them.
 
 A file no rule claims goes to _Unsorted\\<its current path>, so nothing is forced into a
 wrong home and the label folders still empty out.
@@ -38,7 +50,11 @@ Two files headed for the same destination path:
         [--unclaimed 40] [--json-output]
 
 The map is one JSON object per line: {"from", "to", "action", "rule", "label", "size", "hash"}
-with action one of stay | move | move-renamed | duplicate | unsorted.
+with action one of stay | move | move-renamed | duplicate | unsorted | drop | unpack | review
+("to" is null for the last three, and "why" says what they are).
+
+Nothing is deleted by this map or by a drop: removing files from Z is a later step that
+needs Steve's approval of the map.
 """
 import argparse
 import collections
@@ -54,6 +70,7 @@ ROOT_PREFIX = 'Z:\\Harvest\\'
 MAX_PATH = 259          # longest path classic Windows programs open
 UNSORTED = '_Unsorted'
 DUPLICATES = '_Duplicates'
+OUTS = ('drop', 'unpack', 'review')
 
 
 class RuleError(ValueError):
@@ -75,8 +92,16 @@ def compile_rule(rule, index):
     frm = (rule.get('from') or '').strip('\\')
     if not frm:
         raise RuleError(f'rule {index}: "from" is empty')
-    if not rule.get('stay') and not rule.get('to'):
-        raise RuleError(f'rule {index} ({frm}): needs "to" or "stay"')
+    out = rule.get('out')
+    if out is not None:
+        if out not in OUTS:
+            raise RuleError(f'rule {index} ({frm}): "out" is one of {", ".join(OUTS)}')
+        if rule.get('to') or rule.get('stay'):
+            raise RuleError(f'rule {index} ({frm}): "out" goes without "to" or "stay"')
+        if not (rule.get('why') or '').strip():
+            raise RuleError(f'rule {index} ({frm}): "out" needs a "why"')
+    elif not rule.get('stay') and not rule.get('to'):
+        raise RuleError(f'rule {index} ({frm}): needs "to", "stay" or "out"')
     parts, ncap = [], 0
     for comp in frm.split('\\'):
         rx, cap = _component_regex(comp)
@@ -92,7 +117,7 @@ def compile_rule(rule, index):
     files = [re.compile('^' + ''.join('.*' if ch == '*' else re.escape(ch) for ch in pat) + '$',
                         re.IGNORECASE) for pat in rule.get('files', [])]
     return {'index': index, 'from': frm, 'to': to, 'regex': regex, 'files': files,
-            'stay': bool(rule.get('stay')), 'why': rule.get('why', '')}
+            'stay': bool(rule.get('stay')), 'out': out, 'why': rule.get('why', '')}
 
 
 def load_rules(path):
@@ -110,7 +135,7 @@ def classify(rel_path, label, rules):
             continue
         if rule['files'] and not any(f.match(name) for f in rule['files']):
             continue
-        if rule['stay']:
+        if rule['stay'] or rule['out']:
             return rule, rel_path
         to = rule['to'].replace('{label}', label or '')
         for i, cap in enumerate(m.groups()[:-1] if 'rest' in m.groupdict() else m.groups(), 1):
@@ -126,8 +151,25 @@ def _with_suffix(path, suffix):
     return (folder + '\\' if folder else '') + f'{stem} ({suffix}){ext}'
 
 
-def build_map(rows, rules):
+def load_verdicts(path):
+    """-> {rel_path lower: (out, why)} from a verdicts file; {} when there is none."""
+    verdicts = {}
+    if not path or not os.path.exists(path):
+        return verdicts
+    with open(path, encoding='utf-8') as fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            v = json.loads(line)
+            if v.get('out') not in OUTS + ('keep',) or not v.get('path') or not v.get('why'):
+                raise RuleError(f'{path} line {n}: needs "path", "out" (keep|drop|unpack|review) and "why"')
+            verdicts[v['path'].lower()] = (v['out'], v['why'])
+    return verdicts
+
+
+def build_map(rows, rules, verdicts=None):
     """rows: iterable of (rel_path, label, size, hash). -> list of move-map records."""
+    verdicts = verdicts or {}
     staged = []
     for rel_path, label, size, hsh in rows:
         rule, dest = classify(rel_path, label, rules)
@@ -138,6 +180,15 @@ def build_map(rows, rules):
     taken = {}      # destination (lower) -> (hash, size) of the file that holds it
     out = []
     for _, _, rel_path, label, size, hsh, rule, dest in staged:
+        out_as, why = (rule['out'], rule['why']) if rule and rule['out'] else (None, None)
+        v = verdicts.get(rel_path.lower())
+        if v and v[0] != 'keep' and not (rule and rule['stay']):
+            out_as, why = v
+        if out_as:
+            out.append({'from': rel_path, 'to': None, 'action': out_as, 'why': why,
+                        'rule': rule['index'] if rule else None, 'label': label,
+                        'size': size, 'hash': hsh})
+            continue
         if rule and rule['stay']:
             action = 'stay'
         elif rule is None:
@@ -174,10 +225,21 @@ def summarize(records, rules, unclaimed_top=40):
     by_second = collections.defaultdict(lambda: [0, 0])
     by_rule = collections.defaultdict(lambda: [0, 0])
     unclaimed = collections.defaultdict(lambda: [0, 0])
+    by_why = collections.defaultdict(lambda: [0, 0, []])
     too_long = []
     for r in records:
         by_action[r['action']] += 1
         bytes_action[r['action']] += r['size']
+        if r['rule'] is not None:
+            x = by_rule[r['rule']]
+            x[0] += 1
+            x[1] += r['size']
+        if r['to'] is None:
+            g = by_why[(r['action'], r['why'])]
+            g[0] += 1
+            g[1] += r['size']
+            g[2].append((r['size'], r['from']))
+            continue
         parts = r['to'].split('\\')
         t = by_top[parts[0]]
         t[0] += 1
@@ -186,11 +248,7 @@ def summarize(records, rules, unclaimed_top=40):
             s = by_second['\\'.join(parts[:2])]
             s[0] += 1
             s[1] += r['size']
-        if r['rule'] is not None:
-            x = by_rule[r['rule']]
-            x[0] += 1
-            x[1] += r['size']
-        else:
+        if r['rule'] is None:
             src = r['from'].split('\\')[:-1]
             for depth in range(1, min(len(src), 6) + 1):
                 u = unclaimed['\\'.join(src[:depth])]
@@ -230,6 +288,10 @@ def summarize(records, rules, unclaimed_top=40):
         'by_rule': {k: {'files': v[0], 'bytes': v[1]} for k, v in by_rule.items()},
         'rules_unused': [r['index'] for r in rules if r['index'] not in by_rule],
         'unclaimed_folders': [{'folder': f, 'files': n, 'bytes': s} for s, n, f in leaves[:unclaimed_top]],
+        'not_kept': [{'action': a, 'why': w, 'files': v[0], 'bytes': v[1],
+                      'largest': [f for _, f in sorted(v[2], reverse=True)[:8]],
+                      'paths': sorted(f for _, f in v[2]) if a == 'review' else None}
+                     for (a, w), v in sorted(by_why.items(), key=lambda kv: (OUTS.index(kv[0][0]), -kv[1][1]))],
         'too_long': len(too_long),
         'too_long_examples': [r['to'] for r in too_long[:5]],
     }
@@ -247,8 +309,10 @@ def render_report(summary, rules, rules_path, when):
     L.append('|---|---:|---:|')
     names = {'move': 'Moved to a content folder', 'move-renamed': 'Moved, renamed (name taken by a different file)',
              'duplicate': 'Set aside in _Duplicates (same content already at that place)',
-             'unsorted': 'No rule: to _Unsorted', 'stay': 'Stays where it is'}
-    for a in ('move', 'move-renamed', 'duplicate', 'unsorted', 'stay'):
+             'unsorted': 'No rule: to _Unsorted', 'stay': 'Stays where it is',
+             'unpack': 'Container: contents to be harvested, container not kept',
+             'drop': 'Not kept', 'review': 'For Steve to look at'}
+    for a in ('move', 'move-renamed', 'duplicate', 'unsorted', 'stay', 'unpack', 'drop', 'review'):
         v = summary['by_action'].get(a)
         if v:
             L.append(f"| {names[a]} | {v['files']:,} | {_gb(v['bytes'])} |")
@@ -264,6 +328,27 @@ def render_report(summary, rules, rules_path, when):
             L.append(f"| &nbsp;&nbsp;{k} | {s['files']:,} | {_gb(s['bytes'])} |")
         if len(subs) > 12:
             L.append(f'| &nbsp;&nbsp;... and {len(subs) - 12} more folders | | |')
+    heads = {'unpack': 'Containers to harvest', 'drop': 'Not kept', 'review': 'For Steve to look at'}
+    for a in ('unpack', 'drop', 'review'):
+        groups = [g for g in summary['not_kept'] if g['action'] == a]
+        if not groups:
+            continue
+        L.append('')
+        L.append(f'## {heads[a]}')
+        L.append('')
+        if a == 'review':
+            for g in groups:
+                L.append(f"**{g['why']}** ({g['files']:,} files, {_gb(g['bytes'])})")
+                L.append('')
+                for f in g['paths']:
+                    L.append(f'- `{f}`')
+                L.append('')
+            continue
+        L.append('| What | Files | Size | Largest |')
+        L.append('|---|---:|---:|---|')
+        for g in groups:
+            big = '<br>'.join(f'`{f}`' for f in g['largest'][:4])
+            L.append(f"| {g['why']} | {g['files']:,} | {_gb(g['bytes'])} | {big} |")
     L.append('')
     L.append('## Rules, in order')
     L.append('')
@@ -271,7 +356,7 @@ def render_report(summary, rules, rules_path, when):
     L.append('|---:|---|---|---:|---:|')
     for r in rules:
         v = summary['by_rule'].get(r['index'], {'files': 0, 'bytes': 0})
-        to = '(stays)' if r['stay'] else r['to']
+        to = '(stays)' if r['stay'] else f"({r['out']})" if r['out'] else r['to']
         frm = r['from'] + (' [' + ', '.join(f.pattern for f in r['files']) + ']' if r['files'] else '')
         L.append(f"| {r['index']} | `{frm}` | `{to}` | {v['files']:,} | {_gb(v['bytes'])} |")
     if summary['rules_unused']:
@@ -295,6 +380,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--rules', default='Harvester/configs/reorg-rules.json')
     ap.add_argument('--ledger', default='data/harvest-ledger.db')
+    ap.add_argument('--verdicts', default='Harvester/configs/reorg-verdicts.jsonl')
+    ap.add_argument('--rulings', default='Harvester/configs/reorg-rulings.jsonl')
     ap.add_argument('--out')
     ap.add_argument('--report')
     ap.add_argument('--unclaimed', type=int, default=40)
@@ -314,7 +401,7 @@ def main():
     rows = con.execute('select rel_path, label, size, hash from ledger').fetchall()
     con.close()
 
-    records = build_map(rows, rules)
+    records = build_map(rows, rules, {**load_verdicts(args.verdicts), **load_verdicts(args.rulings)})
     summary = summarize(records, rules, args.unclaimed)
 
     os.makedirs(os.path.dirname(out), exist_ok=True)

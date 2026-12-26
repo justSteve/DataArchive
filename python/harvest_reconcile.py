@@ -65,22 +65,33 @@ ACCEPTED_PATH = Path(__file__).resolve().parent.parent / 'Harvester' / 'configs'
 
 
 def load_accepted(path: Path = ACCEPTED_PATH) -> list[dict]:
-    """Rules for exceptions Steve has accepted. A rule without a reason is refused."""
+    """Rules for exceptions Steve has accepted. A rule without a reason is refused.
+
+    A rule names its files by `src_glob`, or by `src_list`: a text file beside the rules
+    file with one source path per line, for a ruling on a set no pattern describes.
+    """
     if not path.exists():
         return []
     rules = json.loads(path.read_text(encoding='utf-8'))
     for r in rules:
-        missing = [k for k in ('label', 'problem', 'src_glob', 'reason', 'decided') if not r.get(k)]
+        missing = [k for k in ('label', 'problem', 'reason', 'decided') if not r.get(k)]
+        if not (r.get('src_glob') or r.get('src_list')):
+            missing.append('src_glob or src_list')
         if missing:
             raise ValueError(f"{path}: rule {r} lacks {', '.join(missing)}")
+        if r.get('src_list'):
+            lines = (path.parent / r['src_list']).read_text(encoding='utf-8').splitlines()
+            r['_srcs'] = {ln.strip().lower() for ln in lines if ln.strip()}
     return rules
 
 
 def accepted_reason(rules: list[dict], label: str, problem: str, src: str) -> str | None:
     low = (src or '').lower()
     for r in rules:
-        if r['label'] == label and r['problem'] == problem \
-                and fnmatch.fnmatchcase(low, r['src_glob'].lower()):
+        if r['label'] != label or r['problem'] != problem:
+            continue
+        if (r.get('src_glob') and fnmatch.fnmatchcase(low, r['src_glob'].lower())) \
+                or low in r.get('_srcs', ()):
             return f"{r['reason']} ({r['decided']})"
     return None
 
@@ -254,8 +265,8 @@ def reconcile_label(label, manifests, on_z, z_hashes, last, out_dir: Path, accep
     with open(out_path, 'w', encoding='utf-8') as w:
         for src, (outcome, detail, size, mname, h) in best.items():
             row = {'src': src, 'size': size, 'problem': outcome, 'detail': detail, 'manifest': mname}
-            if outcome not in SETTLED and outcome != 'held-for-review':
-                if is_zero_filled(h, size):
+            if outcome not in SETTLED:
+                if outcome != 'held-for-review' and is_zero_filled(h, size):
                     outcome = 'zero-filled'
                 else:
                     why = accepted_reason(accepted, label, outcome, src)

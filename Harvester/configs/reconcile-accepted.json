@@ -6,5 +6,37 @@
     "reason": "SQL Server work databases left behind: sampling showed every one is covered by Z (newest BW data is the 01_27_20 Azure export already on Z)",
     "decided": "2026-12-03",
     "ref": "da-mgh, da-0od, commit 690644f"
+  },
+  {
+    "label": "DTJX",
+    "problem": "copy-failed",
+    "src_list": "reconcile-accepted-DTJX-cloud-only.txt",
+    "reason": "Cloud-only OneDrive/SharePoint placeholders with no same-name-and-size file on Z (3,970 files, 1.94 GB: IISExpress trace logs, TTSTrain team-site BankWebinars files, NuGet packages): Steve said to ignore the entire set",
+    "decided": "2026-12-26",
+    "ref": "da-rnq"
+  },
+  {
+    "label": "DTJX",
+    "problem": "held-for-review",
+    "src_glob": "*\\Docker*",
+    "reason": "Docker data: Steve confirmed Docker anything can be completely ignored",
+    "decided": "2026-12-26",
+    "ref": "da-rnq"
+  },
+  {
+    "label": "DTJX",
+    "problem": "copy-failed",
+    "src_glob": "*\\Docker*",
+    "reason": "Docker data: Steve confirmed Docker anything can be completely ignored",
+    "decided": "2026-12-26",
+    "ref": "da-rnq"
+  },
+  {
+    "label": "DTJX",
+    "problem": "never-copied",
+    "src_glob": "*\\Docker*",
+    "reason": "Docker data: Steve confirmed Docker anything can be completely ignored",
+    "decided": "2026-12-26",
+    "ref": "da-rnq"
   }
 ]

@@ -68,6 +68,47 @@ class Classify(unittest.TestCase):
             rp.compile_rule({'from': '', 'to': 'B'}, 1)
 
 
+class Outs(unittest.TestCase):
+    RULES = [{"from": "L\\Users\\*\\AppData\\Local\\Docker", "out": "drop", "why": "Docker"},
+             {"from": "L\\Backups\\Set", "out": "unpack", "why": "backup set"},
+             {"from": "L\\Users\\*\\Downloads", "to": "Downloads\\{1}"}]
+
+    def rules(self):
+        return [rp.compile_rule(r, i) for i, r in enumerate(self.RULES, 1)]
+
+    def test_drop_and_unpack_get_no_destination_and_say_why(self):
+        rows = [("L\\Users\\s\\AppData\\Local\\Docker\\x.vhdx", "L", 9, None),
+                ("L\\Backups\\Set\\a.001", "L", 5, None)]
+        got = {r["from"]: r for r in rp.build_map(rows, self.rules())}
+        self.assertEqual([(r["action"], r["to"], r["why"]) for r in got.values()],
+                         [("drop", None, "Docker"), ("unpack", None, "backup set")])
+
+    def test_a_verdict_overrides_the_folder_rule_and_keep_does_not(self):
+        rows = [("L\\Users\\s\\Downloads\\setup.exe", "L", 9, None),
+                ("L\\Users\\s\\Downloads\\trip.mp4", "L", 9, None)]
+        verdicts = {"l\\users\\s\\downloads\\setup.exe": ("drop", "program"),
+                    "l\\users\\s\\downloads\\trip.mp4": ("keep", "media")}
+        got = {r["from"].rsplit("\\", 1)[-1]: r for r in rp.build_map(rows, self.rules(), verdicts)}
+        self.assertEqual((got["setup.exe"]["action"], got["setup.exe"]["to"]), ("drop", None))
+        self.assertEqual((got["trip.mp4"]["action"], got["trip.mp4"]["to"]), ("move", "Downloads\\s\\trip.mp4"))
+
+    def test_summary_lists_what_is_not_kept_and_every_path_for_review(self):
+        rules = self.rules()
+        recs = rp.build_map([("L\\Backups\\Set\\a.001", "L", 5, None),
+                             ("L\\Users\\s\\Downloads\\k.pem", "L", 1, None)], rules,
+                            {"l\\users\\s\\downloads\\k.pem": ("review", "keys")})
+        s = rp.summarize(recs, rules)
+        self.assertEqual([(g["action"], g["files"]) for g in s["not_kept"]], [("unpack", 1), ("review", 1)])
+        self.assertEqual(s["not_kept"][1]["paths"], ["L\\Users\\s\\Downloads\\k.pem"])
+        self.assertIn("k.pem", rp.render_report(s, rules, "rules.json", "20261226"))
+
+    def test_out_needs_a_reason_and_no_destination(self):
+        for bad in ({"from": "A", "out": "drop"}, {"from": "A", "out": "burn", "why": "x"},
+                    {"from": "A", "out": "drop", "why": "x", "to": "B"}):
+            with self.assertRaises(rp.RuleError):
+                rp.compile_rule(bad, 1)
+
+
 class BuildMap(unittest.TestCase):
     R = None
 

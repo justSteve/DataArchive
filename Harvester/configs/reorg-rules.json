@@ -1,92 +1,515 @@
 {
-  "_note": "Rules for reorganizing Z:\\Harvest by content [da-plp]. Read by python/reorg_plan.py, in order, first match wins; see that file for the format. DRAFT for Steve's review: nothing moves until he approves the move map. Wording: the TTSTrain material is deprecated and kept for personal review (Steve 2026-12-25); it is filed under Career, never 'work' or 'production'.",
+  "_note": "Rules for reorganizing Z:\\Harvest by content [da-plp]. Read by python/reorg_plan.py, in order, first match wins; see that file for the format. DRAFT for Steve's review: nothing moves until he approves the move map. Wording: the TTSTrain material is deprecated and kept for personal review (Steve 2026-12-25); it is filed under Career, never 'work' or 'production'. Rulings 2026-12-26: containers are not kept (each is harvested, then goes: \"out\": \"unpack\"); from Downloads only media is kept and no program files are retained (per-file verdicts in reorg-verdicts.jsonl, written by tools/reorg_inspect.py); Docker anything is dropped; Machine profiles are dropped except what the rescue rules pull out.",
   "rules": [
-    {"from": "ClipMate", "stay": true, "why": "merged clip store, already in its final place"},
-    {"from": "gexbot-hist", "stay": true, "why": "junction to Z:\\gexbot-hist until Strader's scripts are updated"},
-    {"from": "**", "files": ["ClipMate7_DB_*.zip"], "to": "_Containers\\ClipMate backups\\{label}", "why": "read into the clip store; leave the set on Steve's say-so"},
-    {"from": "RRTI\\Backups\\DevHolmen", "to": "_Containers\\DevHolmen (Paragon)", "why": "backup set, not yet unpacked"},
-    {"from": "*\\Program Files\\Microsoft SQL Server\\*\\MSSQL\\DATA", "to": "Career\\TTSTrain\\Databases\\{label} SQL Server data"},
-    {"from": "*\\Program Files\\Microsoft SQL Server\\*\\MSSQL\\Backup", "to": "Career\\TTSTrain\\Databases\\{label} SQL Server exports"},
-    {"from": "*\\Program Files\\Microsoft SQL Server", "to": "Career\\TTSTrain\\Databases\\{label} SQL Server other"},
-    {"from": "NASR\\OldNAS\\Public\\Backups\\SQLServerBackups", "to": "Career\\TTSTrain\\Databases\\NAS SQLServerBackups"},
-    {"from": "NASR\\OldNAS\\Public\\Backups\\AzureSQL", "to": "Career\\TTSTrain\\Databases\\NAS AzureSQL"},
-    {"from": "NASR\\OldNAS\\Public\\Backups\\Logs", "to": "Career\\TTSTrain\\Databases\\NAS Logs"},
-    {"from": "*\\Users\\*\\Documents\\SQL Server Management Studio", "to": "Career\\TTSTrain\\Databases\\{label} SSMS"},
-    {"from": "*\\Users\\*\\SharePoint\\TTSTrain Team Site - Documents", "to": "Career\\TTSTrain\\Team Site Documents\\{label}"},
-    {"from": "*\\Users\\*\\TTSTrain\\TTSTrain Team Site - Documents", "to": "Career\\TTSTrain\\Team Site Documents\\{label}"},
-    {"from": "*\\Users\\*\\TTSTrain", "to": "Career\\TTSTrain\\Profile TTSTrain folder\\{label}"},
-    {"from": "Tera1A\\web", "to": "Career\\TTSTrain\\Web sites"},
-    {"from": "*\\Users\\*\\BankWebinars.git", "to": "Career\\TTSTrain\\Code\\BankWebinars.git ({label})"},
-    {"from": "DVRC\\DataArchive\\business-code", "to": "Career\\TTSTrain\\Code\\business-code (DVRC)"},
-    {"from": "Tera1A\\Code", "to": "Code\\Tera1A Code"},
-    {"from": "Tera1A\\CodeBackup", "to": "Code\\Tera1A CodeBackup"},
-    {"from": "RRTI\\Code", "to": "Code\\RRTI Code"},
-    {"from": "WWYY\\Code", "to": "Code\\WWYY Code"},
-    {"from": "RRTI\\Backups\\Repositories3", "to": "Code\\RRTI Repositories3"},
-    {"from": "*\\Users\\*\\source", "to": "Code\\{label}"},
-    {"from": "*\\Users\\*\\Source", "to": "Code\\{label}"},
-    {"from": "**", "files": ["*.ost", "*.pst"], "to": "Mail\\Outlook\\{label}", "why": "mail stores are pulled out of AppData wherever they sit"},
-    {"from": "NASR\\GMailTakeouts", "to": "Mail\\Gmail Takeout"},
-    {"from": "NASR\\OldNAS\\Public\\Backups\\GMailTakeouts", "to": "Mail\\Gmail Takeout"},
-    {"from": "IPHN", "to": "Photos\\Phones\\iPhone (IPHN)"},
-    {"from": "*\\Users\\*\\OneDrive\\Pictures\\iphone", "to": "Photos\\Phones\\iPhone (OneDrive)"},
-    {"from": "*\\Users\\*\\OneDrive\\Pictures\\Camera Roll", "to": "Photos\\Phones\\Camera Roll ({label})"},
-    {"from": "*\\Users\\*\\Pictures\\PaulaPhone", "to": "Photos\\Phones\\PaulaPhone"},
-    {"from": "NASR\\OldNAS\\Public\\Backups\\PhonePhotos", "to": "Photos\\Phones\\PhonePhotos (NAS)"},
-    {"from": "RRTI\\Backups\\AndroidS3Steve", "to": "Photos\\Phones\\AndroidS3Steve"},
-    {"from": "NASR\\OldNAS\\Public\\Shared Pictures\\PhoneSteve", "to": "Photos\\Phones\\PhoneSteve"},
-    {"from": "Tera1A\\Files\\DumpOfDownloads\\AndroidCamera", "to": "Photos\\Phones\\AndroidCamera"},
-    {"from": "POCL\\Users\\*\\Desktop\\phone", "to": "Photos\\Phones\\Desktop phone (POCL)"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Pictures\\Droid1", "to": "Photos\\Phones\\Droid1"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Pictures", "to": "Photos\\Pictures ({1} {2})", "why": "pictures recovered from the Tera1A system images"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Pictures", "to": "Photos\\Pictures (RRTI BackupOfUser_Steve)"},
-    {"from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\All Users\\Documents\\My Pictures", "to": "Photos\\Pictures (oldLaptop shared)"},
-    {"from": "NASR\\OldNAS\\Public\\Shared Pictures", "to": "Photos\\NAS Shared Pictures"},
-    {"from": "RRTI\\Picasa Backup - All Moms Scanned Photos", "to": "Photos\\Scans\\Moms Scanned Photos (Picasa backup)"},
-    {"from": "Tera1A\\PicasaRoot", "to": "Photos\\PicasaRoot"},
-    {"from": "Tera1A\\Files\\ArchivedMyDocuments\\UpToMid2008\\My Pictures", "to": "Photos\\My Pictures to mid-2008"},
-    {"from": "X1BK\\Users\\*\\Desktop\\100CANON", "to": "Photos\\Camera\\100CANON (X1 desktop)"},
-    {"from": "*\\Users\\*\\OneDrive\\Pictures", "to": "Photos\\OneDrive Pictures ({label})"},
-    {"from": "*\\Users\\*\\Pictures", "to": "Photos\\Pictures ({label} {2})"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Videos", "to": "Video\\Home\\Videos ({1} {2})"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Videos", "to": "Video\\Home\\Videos (RRTI BackupOfUser_Steve)"},
-    {"from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\All Users\\Documents\\My Videos", "to": "Video\\Home\\My Videos (oldLaptop shared)"},
-    {"from": "Tera1A\\aspconfVideo", "to": "Career\\TTSTrain\\Recordings\\aspconfVideo"},
-    {"from": "NASR\\OldNAS\\Public\\Shared Videos", "to": "Video\\Home\\NAS Shared Videos"},
-    {"from": "ODRV\\Videos", "to": "Video\\Home\\OneDrive Videos"},
-    {"from": "Tera1A\\DVDs", "to": "Video\\DVDs"},
-    {"from": "Tera1A\\MyVideo", "to": "Video\\Downloaded\\MyVideo (Tera1A)"},
-    {"from": "*\\Users\\*\\Videos", "to": "Video\\Home\\Videos ({label} {2})"},
-    {"from": "Tera1A\\_image-contents\\easytransfer-2011\\G\\MyMusic\\AudioBooks", "to": "Audiobooks"},
-    {"from": "Tera1A\\_image-contents\\easytransfer-2011\\G\\MyMusic", "to": "Music"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Music", "to": "Music"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Music", "to": "Music"},
-    {"from": "*\\Users\\*\\OneDrive\\Music", "to": "Music"},
-    {"from": "*\\Users\\*\\OneDrive\\Documents\\My Music", "to": "Music"},
-    {"from": "Tera1A\\MyMusic", "to": "Music"},
-    {"from": "NASR\\OldNAS\\Public\\Shared Music", "to": "Music"},
-    {"from": "*\\Users\\*\\Music", "to": "Music"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Documents", "to": "Documents\\Documents ({1} {2})"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Desktop", "to": "Documents\\Desktop ({1} {2})"},
-    {"from": "Tera1A\\_image-contents\\*\\Users\\*\\Downloads", "to": "Downloads\\{1} {2}"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Documents", "to": "Documents\\Documents (RRTI BackupOfUser_Steve)"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Desktop", "to": "Documents\\Desktop (RRTI BackupOfUser_Steve)"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Downloads", "to": "Downloads\\RRTI BackupOfUser_Steve"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\Source", "to": "Code\\RRTI BackupOfUser_Steve"},
-    {"from": "NASR\\OldNAS\\Steve\\Backups\\Steve\\Downloads", "to": "Downloads\\NAS Steve"},
-    {"from": "Tera1A\\My Documents", "to": "Documents\\My Documents (Tera1A)"},
-    {"from": "*\\Users\\*\\iCloudDrive", "to": "Documents\\iCloudDrive ({label})"},
-    {"from": "*\\Users\\*\\OneDrive\\Documents", "to": "Documents\\OneDrive Documents ({label})"},
-    {"from": "*\\Users\\*\\OneDrive\\Desktop", "to": "Documents\\OneDrive Desktop ({label})"},
-    {"from": "*\\Users\\*\\OneDrive", "to": "Documents\\OneDrive other ({label})"},
-    {"from": "*\\Users\\*\\OneDrive - *", "to": "Career\\TTSTrain\\OneDrive ({label})"},
-    {"from": "*\\Users\\*\\Documents", "to": "Documents\\Documents ({label} {2})"},
-    {"from": "*\\Users\\*\\Desktop", "to": "Documents\\Desktop ({label} {2})"},
-    {"from": "*\\Users\\*\\Downloads", "to": "Downloads\\{label} {2}"},
-    {"from": "Tera1A\\Files\\ArchivedMyDocuments", "to": "Documents\\ArchivedMyDocuments to mid-2008"},
-    {"from": "*\\Users\\*\\AppData", "to": "Machine profiles\\{label}\\Users\\{2}\\AppData", "why": "application data left from each PC's profile; kept together per machine"},
-    {"from": "RRTI\\Backups\\BackupOfUser_Steve\\AppData", "to": "Machine profiles\\RRTI BackupOfUser_Steve\\AppData"},
-    {"from": "Tera1A\\_image-contents\\*\\$Recycle.Bin", "to": "Machine profiles\\{1}\\Recycle Bin"},
-    {"from": "Tera1A\\Files\\oldLaptop Drive", "to": "Machine profiles\\oldLaptop", "why": "what is left of the old laptop once its pictures and videos are filed"}
+    {
+      "from": "ClipMate",
+      "stay": true,
+      "why": "merged clip store, already in its final place"
+    },
+    {
+      "from": "gexbot-hist",
+      "stay": true,
+      "why": "junction to Z:\\gexbot-hist until Strader's scripts are updated"
+    },
+    {
+      "from": "*\\Users\\*\\AppData\\*\\Docker",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "*\\Users\\*\\AppData\\*\\Docker Desktop",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "*\\ProgramData\\Docker",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "*\\ProgramData\\DockerDesktop",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "*\\Program Files\\Docker",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "*\\ProgramData\\Microsoft\\Windows\\Hyper-V\\Container Utility VM",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "*\\Users\\*\\.docker",
+      "out": "drop",
+      "why": "Docker data (Steve 2026-12-26: Docker anything is ignored)"
+    },
+    {
+      "from": "**",
+      "files": [
+        "ClipMate7_DB_*.zip"
+      ],
+      "out": "drop",
+      "why": "ClipMate backup zips: read into the clip store at Z:\\Harvest\\ClipMate (da-u5m), so the containers go. 688 of 690 were read; the other 2 are copies of one damaged backup (2025-05-03) that is not a zip file"
+    },
+    {
+      "from": "RRTI\\Backups\\DevHolmen",
+      "out": "unpack",
+      "why": "DevHolmen Paragon backup set of the 2014 dev PC: not yet opened"
+    },
+    {
+      "from": "*\\Program Files\\Microsoft SQL Server\\*\\MSSQL\\DATA",
+      "to": "Career\\TTSTrain\\Databases\\{label} SQL Server data"
+    },
+    {
+      "from": "*\\Program Files\\Microsoft SQL Server\\*\\MSSQL\\Backup",
+      "to": "Career\\TTSTrain\\Databases\\{label} SQL Server exports"
+    },
+    {
+      "from": "*\\Program Files\\Microsoft SQL Server",
+      "to": "Career\\TTSTrain\\Databases\\{label} SQL Server other"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Backups\\SQLServerBackups",
+      "to": "Career\\TTSTrain\\Databases\\NAS SQLServerBackups"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Backups\\AzureSQL",
+      "to": "Career\\TTSTrain\\Databases\\NAS AzureSQL"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Backups\\Logs",
+      "to": "Career\\TTSTrain\\Databases\\NAS Logs"
+    },
+    {
+      "from": "*\\Users\\*\\Documents\\SQL Server Management Studio",
+      "to": "Career\\TTSTrain\\Databases\\{label} SSMS"
+    },
+    {
+      "from": "*\\Users\\*\\SharePoint\\TTSTrain Team Site - Documents",
+      "to": "Career\\TTSTrain\\Team Site Documents\\{label}"
+    },
+    {
+      "from": "*\\Users\\*\\TTSTrain\\TTSTrain Team Site - Documents",
+      "to": "Career\\TTSTrain\\Team Site Documents\\{label}"
+    },
+    {
+      "from": "*\\Users\\*\\TTSTrain",
+      "to": "Career\\TTSTrain\\Profile TTSTrain folder\\{label}"
+    },
+    {
+      "from": "Tera1A\\web",
+      "to": "Career\\TTSTrain\\Web sites"
+    },
+    {
+      "from": "*\\Users\\*\\BankWebinars.git",
+      "to": "Career\\TTSTrain\\Code\\BankWebinars.git ({label})"
+    },
+    {
+      "from": "DVRC\\DataArchive\\business-code",
+      "to": "Career\\TTSTrain\\Code\\business-code (DVRC)"
+    },
+    {
+      "from": "Tera1A\\Code",
+      "to": "Code\\Tera1A Code"
+    },
+    {
+      "from": "Tera1A\\CodeBackup",
+      "to": "Code\\Tera1A CodeBackup"
+    },
+    {
+      "from": "RRTI\\Code",
+      "to": "Code\\RRTI Code"
+    },
+    {
+      "from": "WWYY\\Code",
+      "to": "Code\\WWYY Code"
+    },
+    {
+      "from": "RRTI\\Backups\\Repositories3",
+      "to": "Code\\RRTI Repositories3"
+    },
+    {
+      "from": "*\\Users\\*\\source",
+      "to": "Code\\{label}"
+    },
+    {
+      "from": "*\\Users\\*\\Source",
+      "to": "Code\\{label}"
+    },
+    {
+      "from": "*\\Users\\*\\AppData\\Local\\Microsoft\\Microsoft SQL Server Local DB\\Instances\\MSSQLLocalDB",
+      "files": [
+        "ttsDbStarter*",
+        "bw33*"
+      ],
+      "to": "Career\\TTSTrain\\Databases\\{label} LocalDB",
+      "why": "TTSTrain databases kept in the profile; no other copy on Z has these hashes"
+    },
+    {
+      "from": "*\\Users\\*\\AppData\\Local\\Microsoft\\Outlook",
+      "files": [
+        "*.bak"
+      ],
+      "to": "Mail\\Outlook\\{label}",
+      "why": "Outlook's own backup of a mail store"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\*\\Local Settings\\Application Data\\Identities",
+      "to": "Mail\\Outlook Express (oldLaptop {1})",
+      "why": "Outlook Express mail folders"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\*\\Application Data\\Microsoft\\Address Book",
+      "to": "Mail\\Outlook Express (oldLaptop {1})\\Address Book"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\*\\Contacts",
+      "to": "Documents\\Contacts (oldLaptop {1})"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\*\\Desktop",
+      "to": "Documents\\Desktop (oldLaptop {1})"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\All Users\\Documents\\My Music",
+      "to": "Music"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Music",
+      "to": "Music"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\*\\Flex Builder 3",
+      "to": "Code\\oldLaptop\\Flex Builder 3 ({1})"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\ClassPath3",
+      "to": "Code\\oldLaptop\\ClassPath3"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\ClassPath",
+      "to": "Code\\oldLaptop\\ClassPath"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\web",
+      "to": "Code\\oldLaptop\\web"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Inetpub",
+      "to": "Code\\oldLaptop\\Inetpub"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Garmin",
+      "to": "Documents\\oldLaptop\\Garmin"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\My RoboForm Data",
+      "out": "drop",
+      "why": "RoboForm password manager data from the old laptop (Steve 2026-12-26: ignore)"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\roboForm",
+      "out": "drop",
+      "why": "RoboForm password manager data from the old laptop (Steve 2026-12-26: ignore)"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive",
+      "files": [
+        "*.PRO",
+        "proposal.doc",
+        "Justification for equipment and supply request.doc",
+        "TTS.RDP"
+      ],
+      "to": "Documents\\oldLaptop"
+    },
+    {
+      "from": "*\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data\\*",
+      "files": [
+        "Bookmarks"
+      ],
+      "to": "Documents\\Browser bookmarks\\{label} {2}"
+    },
+    {
+      "from": "*\\Users\\*\\AppData\\Local\\Microsoft\\OneNote",
+      "files": [
+        "*.one"
+      ],
+      "to": "Documents\\OneNote backups ({label})"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\$Recycle.Bin",
+      "files": [
+        "*.m4a",
+        "*.mp3",
+        "*.wma"
+      ],
+      "to": "Music\\_From recycle bin ({1})",
+      "why": "two Bob Marley albums deleted on the 2012 PC; kept in case the Music folder lacks them"
+    },
+    {
+      "from": "**",
+      "files": [
+        "*.ost",
+        "*.pst"
+      ],
+      "to": "Mail\\Outlook\\{label}",
+      "why": "mail stores are pulled out of AppData wherever they sit"
+    },
+    {
+      "from": "NASR\\GMailTakeouts",
+      "to": "Mail\\Gmail Takeout"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Backups\\GMailTakeouts",
+      "to": "Mail\\Gmail Takeout"
+    },
+    {
+      "from": "IPHN",
+      "to": "Photos\\Phones\\iPhone (IPHN)"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Pictures\\iphone",
+      "to": "Photos\\Phones\\iPhone (OneDrive)"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Pictures\\Camera Roll",
+      "to": "Photos\\Phones\\Camera Roll ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\Pictures\\PaulaPhone",
+      "to": "Photos\\Phones\\PaulaPhone"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Backups\\PhonePhotos",
+      "to": "Photos\\Phones\\PhonePhotos (NAS)"
+    },
+    {
+      "from": "RRTI\\Backups\\AndroidS3Steve",
+      "to": "Photos\\Phones\\AndroidS3Steve"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Shared Pictures\\PhoneSteve",
+      "to": "Photos\\Phones\\PhoneSteve"
+    },
+    {
+      "from": "Tera1A\\Files\\DumpOfDownloads\\AndroidCamera",
+      "to": "Photos\\Phones\\AndroidCamera"
+    },
+    {
+      "from": "POCL\\Users\\*\\Desktop\\phone",
+      "to": "Photos\\Phones\\Desktop phone (POCL)"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Pictures\\Droid1",
+      "to": "Photos\\Phones\\Droid1"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Pictures",
+      "to": "Photos\\Pictures ({1} {2})",
+      "why": "pictures recovered from the Tera1A system images"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Pictures",
+      "to": "Photos\\Pictures (RRTI BackupOfUser_Steve)"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\All Users\\Documents\\My Pictures",
+      "to": "Photos\\Pictures (oldLaptop shared)"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Shared Pictures",
+      "to": "Photos\\NAS Shared Pictures"
+    },
+    {
+      "from": "RRTI\\Picasa Backup - All Moms Scanned Photos",
+      "to": "Photos\\Scans\\Moms Scanned Photos (Picasa backup)"
+    },
+    {
+      "from": "Tera1A\\PicasaRoot",
+      "to": "Photos\\PicasaRoot"
+    },
+    {
+      "from": "Tera1A\\Files\\ArchivedMyDocuments\\UpToMid2008\\My Pictures",
+      "to": "Photos\\My Pictures to mid-2008"
+    },
+    {
+      "from": "X1BK\\Users\\*\\Desktop\\100CANON",
+      "to": "Photos\\Camera\\100CANON (X1 desktop)"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Pictures",
+      "to": "Photos\\OneDrive Pictures ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\Pictures",
+      "to": "Photos\\Pictures ({label} {2})"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Videos",
+      "to": "Video\\Home\\Videos ({1} {2})"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Videos",
+      "to": "Video\\Home\\Videos (RRTI BackupOfUser_Steve)"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive\\Documents and Settings\\All Users\\Documents\\My Videos",
+      "to": "Video\\Home\\My Videos (oldLaptop shared)"
+    },
+    {
+      "from": "Tera1A\\aspconfVideo",
+      "to": "Career\\TTSTrain\\Recordings\\aspconfVideo"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Shared Videos",
+      "to": "Video\\Home\\NAS Shared Videos"
+    },
+    {
+      "from": "ODRV\\Videos",
+      "to": "Video\\Home\\OneDrive Videos"
+    },
+    {
+      "from": "Tera1A\\DVDs",
+      "to": "Video\\DVDs"
+    },
+    {
+      "from": "Tera1A\\MyVideo",
+      "to": "Video\\Downloaded\\MyVideo (Tera1A)"
+    },
+    {
+      "from": "*\\Users\\*\\Videos",
+      "to": "Video\\Home\\Videos ({label} {2})"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\easytransfer-2011\\G\\MyMusic\\AudioBooks",
+      "to": "Audiobooks"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\easytransfer-2011\\G\\MyMusic",
+      "to": "Music"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Music",
+      "to": "Music"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Music",
+      "to": "Music"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Music",
+      "to": "Music"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Documents\\My Music",
+      "to": "Music"
+    },
+    {
+      "from": "Tera1A\\MyMusic",
+      "to": "Music"
+    },
+    {
+      "from": "NASR\\OldNAS\\Public\\Shared Music",
+      "to": "Music"
+    },
+    {
+      "from": "*\\Users\\*\\Music",
+      "to": "Music"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Documents",
+      "to": "Documents\\Documents ({1} {2})"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Desktop",
+      "to": "Documents\\Desktop ({1} {2})"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\Users\\*\\Downloads",
+      "to": "Downloads\\{1} {2}"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Documents",
+      "to": "Documents\\Documents (RRTI BackupOfUser_Steve)"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Desktop",
+      "to": "Documents\\Desktop (RRTI BackupOfUser_Steve)"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Downloads",
+      "to": "Downloads\\RRTI BackupOfUser_Steve"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\Source",
+      "to": "Code\\RRTI BackupOfUser_Steve"
+    },
+    {
+      "from": "NASR\\OldNAS\\Steve\\Backups\\Steve\\Downloads",
+      "to": "Downloads\\NAS Steve"
+    },
+    {
+      "from": "Tera1A\\My Documents",
+      "to": "Documents\\My Documents (Tera1A)"
+    },
+    {
+      "from": "*\\Users\\*\\iCloudDrive",
+      "to": "Documents\\iCloudDrive ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Documents",
+      "to": "Documents\\OneDrive Documents ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive\\Desktop",
+      "to": "Documents\\OneDrive Desktop ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive",
+      "to": "Documents\\OneDrive other ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\OneDrive - *",
+      "to": "Career\\TTSTrain\\OneDrive ({label})"
+    },
+    {
+      "from": "*\\Users\\*\\Documents",
+      "to": "Documents\\Documents ({label} {2})"
+    },
+    {
+      "from": "*\\Users\\*\\Desktop",
+      "to": "Documents\\Desktop ({label} {2})"
+    },
+    {
+      "from": "*\\Users\\*\\Downloads",
+      "to": "Downloads\\{label} {2}"
+    },
+    {
+      "from": "Tera1A\\Files\\ArchivedMyDocuments",
+      "to": "Documents\\ArchivedMyDocuments to mid-2008"
+    },
+    {
+      "from": "*\\Users\\*\\AppData",
+      "out": "drop",
+      "why": "Machine profile: application data, caches, temp files, installed-program leftovers (proposed drop; Steve 2026-12-26 sees no value, and the few things worth keeping are pulled out by earlier rules)"
+    },
+    {
+      "from": "RRTI\\Backups\\BackupOfUser_Steve\\AppData",
+      "out": "drop",
+      "why": "Machine profile: application data, caches, temp files, installed-program leftovers (proposed drop; Steve 2026-12-26 sees no value, and the few things worth keeping are pulled out by earlier rules)"
+    },
+    {
+      "from": "Tera1A\\_image-contents\\*\\$Recycle.Bin",
+      "out": "drop",
+      "why": "Recycle bins inside the old PC images: files their owner had already deleted"
+    },
+    {
+      "from": "Tera1A\\Files\\oldLaptop Drive",
+      "out": "drop",
+      "why": "Old laptop: Windows, drivers, program folders, temp files (what is left once its pictures, videos, mail, music, code and documents are filed)"
+    }
   ]
 }

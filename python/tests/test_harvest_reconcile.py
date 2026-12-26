@@ -132,6 +132,22 @@ class Label(unittest.TestCase):
             n = hr.add_hashed_on_z(str(cache), {"aaaa\\here.txt": 10, "aaaa\\resized.txt": 11}, hashes)
             self.assertEqual((n, hashes), (1, {A}))
 
+    def test_a_rule_can_name_its_files_in_a_list(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "set.txt").write_text("E:\\Users\\s\\OneDrive\\a.xlsm\n\n", encoding="utf-8")
+            f = Path(d) / "rules.json"
+            f.write_text(json.dumps([{"label": "L", "problem": "copy-failed", "src_list": "set.txt",
+                                      "reason": "ignore", "decided": "2026-12-26"}]), encoding="utf-8")
+            rules = hr.load_accepted(f)
+            self.assertEqual(hr.accepted_reason(rules, "L", "copy-failed", "e:\\users\\S\\onedrive\\A.xlsm"),
+                             "ignore (2026-12-26)")
+            self.assertIsNone(hr.accepted_reason(rules, "L", "copy-failed", "E:\\Users\\s\\OneDrive\\b.xlsm"))
+            self.assertIsNone(hr.accepted_reason(rules, "L", "never-copied", "E:\\Users\\s\\OneDrive\\a.xlsm"))
+            f.write_text(json.dumps([{"label": "L", "problem": "copy-failed",
+                                      "reason": "ignore", "decided": "2026-12-26"}]), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                hr.load_accepted(f)
+
     def test_an_accepted_rule_must_say_why(self) -> None:
         with tempfile.TemporaryDirectory() as t:
             f = Path(t) / "a.json"

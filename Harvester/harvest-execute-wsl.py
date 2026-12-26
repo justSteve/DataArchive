@@ -90,6 +90,58 @@ def load_completed(progress_file: Path) -> set:
     return done
 
 
+def copy_one(src: str, dst: str, expected: int = 0, verify: str | None = None) -> int:
+    """Copy src to dst and return the byte count. A failed copy leaves nothing at dst.
+
+    The content goes to '<dst>.part' and is renamed over dst only after the size (and
+    hash, when asked) checks pass, so a source that cannot be read (a cloud-only
+    placeholder gives EIO on the first read) never leaves an empty or partial file on
+    the archive. DTJX 2026-12-25: 28,694 such failures each left a 0-byte file on Z.
+    An empty result is refused too: a 0-byte file is never worth keeping (Steve,
+    2026-12-26). Only the destination is ever written or removed, never the source.
+    """
+    part = dst + '.part'
+    made = []  # folders this call created, removed again if the copy fails
+    try:
+        with open(src, 'rb') as probe:  # fail here, before anything is created
+            probe.read(1)
+        d = os.path.dirname(dst)
+        while d and not os.path.isdir(d):
+            made.append(d)
+            d = os.path.dirname(d)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, part)
+        actual = os.path.getsize(part)
+        if actual == 0:
+            raise IOError("Empty file: nothing to keep")
+        if expected and actual != expected:
+            raise IOError(f"Size mismatch: expected {expected}, got {actual}")
+        if verify:
+            got = sha256_of(part)
+            if got != verify:
+                raise IOError(f"Hash mismatch: expected {verify}, got {got}")
+        # Clear a pre-existing destination (e.g. a read-only file left by a prior
+        # harvest-execute.ps1 run) so the rename cannot fail with EACCES.
+        if os.path.lexists(dst):
+            try:
+                os.chmod(dst, 0o666)
+            except OSError:
+                pass
+        os.replace(part, dst)
+        return actual
+    except BaseException:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        for d in made:  # deepest first
+            try:
+                os.rmdir(d)
+            except OSError:
+                break
+        raise
+
+
 def main():
     ap = argparse.ArgumentParser(description='Harvest executor (WSL read path)')
     ap.add_argument('--manifest', required=True, help='Path to harvest-<LABEL>.jsonl')
@@ -163,28 +215,7 @@ def main():
             if h:
                 out['hash'] = h
             try:
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                # Clear any pre-existing destination (e.g. a read-only file left by
-                # a prior harvest-execute.ps1 run) so the overwrite cannot fail with
-                # EACCES. Only ever touches the destination, never the source.
-                if os.path.lexists(dst):
-                    try:
-                        os.chmod(dst, 0o666)
-                    except OSError:
-                        pass
-                    try:
-                        os.remove(dst)
-                    except OSError:
-                        pass
-                # copyfile: content only, never touches source. Source is read-only.
-                shutil.copyfile(src, dst)
-                actual = os.path.getsize(dst)
-                if expected and actual != expected:
-                    raise IOError(f"Size mismatch: expected {expected}, got {actual}")
-                if args.verify_hash and h:
-                    got = sha256_of(dst)
-                    if got != h:
-                        raise IOError(f"Hash mismatch: expected {h}, got {got}")
+                actual = copy_one(src, dst, expected, h if args.verify_hash else None)
                 out['status'] = 'done'
                 out['bytes'] = actual
                 copied += 1
