@@ -38,5 +38,13 @@
     "reason": "Docker data: Steve confirmed Docker anything can be completely ignored",
     "decided": "2026-12-26",
     "ref": "da-rnq"
+  },
+  {
+    "label": "DTJX",
+    "problem": "copy-failed",
+    "src_list": "reconcile-accepted-DTJX-cloud-matched.txt",
+    "reason": "Cloud-only OneDrive/SharePoint placeholders that cannot be read, each with a file of the same name and size already on Z (12,462 files, 2.47 GB): Steve accepted them as already on Z",
+    "decided": "2026-12-26",
+    "ref": "da-rnq"
   }
 ]
